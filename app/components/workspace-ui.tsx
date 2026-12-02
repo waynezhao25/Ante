@@ -1,0 +1,84 @@
+"use client";
+
+import { useEffect, useRef, type ReactNode } from "react";
+import { Check, Clock3, X } from "lucide-react";
+import type { Status } from "../lib/proofs";
+
+export function Avatar({
+  name,
+  small = false,
+}: {
+  name: string;
+  small?: boolean;
+}) {
+  return (
+    <span
+      className={`avatar avatar-${name.toLowerCase()} ${small ? "small" : ""}`}
+    >
+      {name.slice(0, 1)}
+    </span>
+  );
+}
+
+export function StatusBadge({ status }: { status: Status }) {
+  return (
+    <span className={`badge ${status}`}>
+      {status === "approved" ? (
+        <Check size={13} />
+      ) : status === "pending" ? (
+        <Clock3 size={13} />
+      ) : (
+        <X size={13} />
+      )}
+      {status === "pending"
+        ? "Awaiting review"
+        : status === "approved"
+          ? "Approved"
+          : "Needs revision"}
+    </span>
+  );
+}
+
+export function Modal({
+  title,
+  children,
+  close,
+}: {
+  title: string;
+  children: ReactNode;
+  close: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    const trigger = document.activeElement;
+    dialog?.showModal();
+    return () => {
+      dialog?.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected)
+        trigger.focus();
+    };
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      onCancel={close}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) close();
+      }}
+      aria-labelledby="modal-title"
+    >
+      <div className="modal-heading">
+        <h2 id="modal-title">{title}</h2>
+        <button
+          className="icon-button"
+          aria-label="Close dialog"
+          onClick={close}
+        >
+          <X size={20} />
+        </button>
+      </div>
+      {children}
+    </dialog>
+  );
+}

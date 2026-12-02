@@ -6,7 +6,28 @@
 
 Locked In lets a group of friends commit to a daily habit, submit proof each day, and have that proof checked by an AI assistant and approved by the rest of the group. Anyone who misses a day owes the agreed penalty. The app never holds money. It keeps score, and friends pay each other directly.
 
-The first version focuses on **LeetCode streaks**.
+My pacts starts with LeetCode. Add a habit and set its daily check-in target to track it alongside LeetCode.
+
+## Run the frontend
+
+Requires Node.js 22.16 or newer for built-in SQLite support.
+
+```sh
+npm install
+npm run dev
+```
+
+Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Run `npm run build` for a production build and `npm run typecheck` to check TypeScript.
+
+The landing page supports email/password accounts, pact creation, and joining by four-digit code or shared link. Account and membership data live in a server-side SQLite file under `.lockedin/`. Set `LOCKEDIN_DATA_DIR` to use a persistent volume.
+
+The separate `/demo` frontend is a responsive Next.js App Router / React prototype with a pact overview, proof submission, searchable submission history, and a peer-review queue. You can submit an explanation or an image (JPEG, PNG, or WebP up to 1 MB), review sample friends' proofs, and revisit submissions after refreshing. Rejections require feedback, and your own proofs cannot be self-approved.
+
+The interface follows the installed `interface-design` and `vercel-react-best-practices` conventions: a pact list with daily progress and a searchable submission log, warm paper surfaces, and one green action accent. Semantic CSS tokens define color, spacing, and control states. Typography uses local font stacks, so rendering does not depend on an external font request. Mobile navigation, keyboard focus, native dialogs, and reduced-motion preferences are supported.
+
+`app/page.tsx` is the server entry point; `app/workspace.tsx` owns the interactive demo. Shared display components live in `app/components/workspace-ui.tsx`, and proof types, sample data, validation, and Pacific date helpers live in `app/lib/proofs.ts`.
+
+Demo data and changes are stored in this browser's `localStorage` under `locked-in-workspace-v2`. This is not shared or production storage; clearing browser storage resets the demo. Sample AI summaries are labeled, and new submissions do not receive real AI analysis. Demo proofs use browser storage. Server-backed proof review and final day evaluation remain planned. The demo uses device timestamps and Pacific calendar days with a midnight submission deadline; pending proofs remain available for later review.
 
 ---
 
@@ -36,7 +57,7 @@ This project started with a group of friends who wanted to keep each other consi
    - a **short written explanation** of the solution
 3. **AI analysis.** An AI assistant reads the proof, works out which problem it's for, checks whether the work actually solves that problem, and logs it with a short summary and a verdict.
 4. **Peer approval.** The other players in the pact review the proof, with the AI summary next to it, and approve or reject it.
-5. **Daily result.** At the cutoff, each player's day is marked **pass** or **fail** based on how many distinct approved problems they have.
+5. **Submission deadline and later results.** The daily cutoff determines which submissions belong to that day; it does not require a pass/fail result. Submission history remains available for later review. Once reviews are resolved under the pact's review policy, the day is evaluated based on distinct approved problems submitted on time.
 6. **Settle up.** When the pact ends, Locked In calculates who owes whom and generates payment links (e.g. Venmo). Recipients confirm when they've been paid.
 
 ---
@@ -79,7 +100,9 @@ Verdicts are `likely_valid`, `needs_attention`, or `invalid`. The AI handles:
 - Every proof needs approval from the other players in the pact.
 - A rejection must include a reason.
 - The AI summary sits next to the proof, so reviewing takes seconds.
-- Proofs must be **uploaded** before the daily cutoff (server timestamp). Reviews can come in after the cutoff, during the review window.
+- Proofs must be **submitted** before the daily cutoff (server timestamp). AI analysis and peer review may finish afterward; a timely submission does not fail simply because review is still pending.
+- Keep submission history by player and pact day, including original proof images/text, server timestamps, AI analyses, review decisions, and current review status. Friends can revisit submissions and review pending proofs after the cutoff.
+- Review-window length and the handling of unresolved reviews remain open decisions, separate from the submission deadline.
 
 ### Anti-cheat
 
@@ -99,7 +122,7 @@ Verdicts are `likely_valid`, `needs_attention`, or `invalid`. The AI handles:
 - Proof upload: image(s) or written explanation
 - AI analysis with structured output
 - Peer approve/reject with a review window
-- Daily pass/fail evaluation, streaks, and a group feed
+- Persistent submission history for later review, daily pass/fail evaluation after review resolution, streaks, and a group feed
 - Honor-system ledger with settle-up and payment links
 - Notifications for proofs waiting for review and approaching cutoffs
 
@@ -108,7 +131,6 @@ Verdicts are `likely_valid`, `needs_attention`, or `invalid`. The AI handles:
 - Solo or public pacts
 - LeetCode account integration
 - Time-based rules (e.g. *30 minutes per day*)
-- Habits other than LeetCode
 
 ---
 
@@ -140,8 +162,9 @@ Worker:
 
 Scheduled jobs:
   - Close review windows
-  - Evaluate each player's day at the pact's cutoff
-  - Write ledger entries for missed days
+  - At the pact's cutoff, close that day's submission period; retain submissions for later review
+  - After review resolution, evaluate each player's day using timely submissions
+  - Write ledger entries only for finalized failed days
 ```
 
 ### Data model (draft)
@@ -152,10 +175,10 @@ Scheduled jobs:
 | `pacts` | Pact settings: length, cutoff, timezone, penalty, payout mode |
 | `pact_members` | Who's in which pact |
 | `rules` | Rule definitions stored as JSON (metric, threshold, period, filters) |
-| `proofs` | Uploads: type, S3 keys, text, `submitted_at`, status, problem number |
+| `proofs` | Retained submission history: type, S3 keys, text, server `submitted_at`, `pact_day`, status, problem number |
 | `ai_analyses` | Raw + parsed AI output, verdict, flags, embedding |
 | `reviews` | Approve/reject decisions with reasons |
-| `day_results` | Pass/fail per player per day |
+| `day_results` | Final pass/fail per player per day after review resolution; no final result required at cutoff |
 | `ledger_entries` | Penalties owed |
 | `settlements` | Payments between players and their confirmation status |
 
@@ -166,7 +189,7 @@ Scheduled jobs:
 ## Roadmap
 
 1. **Foundation:** auth, pact creation and invites, proof upload, AI analysis
-2. **Accountability loop:** peer review, review windows, daily evaluation, streaks
+2. **Accountability loop:** submission history, peer review, review windows, daily evaluation after review resolution, streaks
 3. **Stakes:** ledger, settle-up with payment links, payment confirmation, notifications, duplicate detection
 4. **Beyond the MVP:**
    - AI follow-up questions when an explanation is thin
@@ -180,4 +203,5 @@ Scheduled jobs:
 
 - **Players who don't review:** if not enough players vote before the review window closes, does the AI verdict stand, or does the proof stay pending?
 - **Approval threshold:** a majority of the other players, or a fixed number?
+- **Review window length:** how long can pending submissions be reviewed after upload? The daily cutoff only closes submissions.
 - **Unpaid debts:** what happens when someone doesn't pay, beyond being blocked from joining new pacts until they settle?

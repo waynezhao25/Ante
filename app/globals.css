@@ -1161,6 +1161,14 @@ dialog::backdrop {
 .account-shell > form { display: grid; gap: var(--space-4); max-width: 420px; }
 .account-shell small { display: block; overflow-wrap: anywhere; }
 
+.google-signin-button {
+  justify-self: start;
+  min-height: 44px;
+  padding: 2px 0;
+  border-radius: var(--radius-sm);
+}
+.google-signin-button img { display: block; }
+
 .account-shell:has(.onboarding) {
   max-width: 1160px;
   margin-inline: auto;

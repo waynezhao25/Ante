@@ -1,0 +1,17 @@
+export function accountContext(data: Pick<FormData, "get">) {
+  const params = new URLSearchParams();
+  const flow = data.get("flow");
+  const invite = data.get("invite");
+  const mode = data.get("mode");
+  if (flow === "create" || flow === "join") params.set("flow", flow);
+  if (typeof invite === "string" && /^[a-f0-9]{32}$/.test(invite)) params.set("invite", invite);
+  if (mode === "signin" || mode === "signup") params.set("mode", mode);
+  return params;
+}
+
+export function destination(data: Pick<FormData, "get">, error?: string) {
+  const params = accountContext(data);
+  if (error) params.set("error", error);
+  else params.delete("mode");
+  return params.size ? `/?${params}` : "/";
+}

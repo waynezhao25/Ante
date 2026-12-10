@@ -1,11 +1,18 @@
+import Image from "next/image";
 import Brand from "./components/brand";
 import { account, db, frequencies, type PactRecord } from "./account/store";
 import { authenticate, createPact, joinPact, logout } from "./account/actions";
 import Invite from "./account/invite";
+import { startGoogle } from "./account/google/actions";
+import { googleSettings } from "./account/google/provider";
+import googleSignInButton from "./account/google/sign-in-button.png";
 
 export default async function Home({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}) {
   const params=await searchParams;
   const user=await account();
+  const googleEnabled = Boolean(googleSettings());
+  const canLinkGoogle = googleEnabled && user &&
+    !db().prepare("SELECT 1 FROM google_accounts WHERE user_id=?").get(user.id);
   const token=typeof params.invite==="string" ? params.invite : "";
   const invited=token ? db().prepare("SELECT activity,days,frequency,consequence FROM pacts WHERE invite=?").get(token) as Pick<PactRecord,"activity"|"days"|"frequency"|"consequence">|undefined : undefined;
   const flow=token ? "join" : params.flow==="create" || params.flow==="join" ? params.flow : "";
@@ -30,6 +37,13 @@ export default async function Home({searchParams}:{searchParams:Promise<Record<s
         {!signin && <small>Use at least 10 characters.</small>}
         <button className="button primary">{signin?"Sign in":"Create account"}</button>
       </form>
+      {googleEnabled && <form action={startGoogle}>
+        {contextFields}
+        <input type="hidden" name="mode" value={signin ? "signin" : "signup"} />
+        <button type="submit" className="google-signin-button">
+          <Image src={googleSignInButton} alt="Sign in with Google" width={180} height={40} unoptimized />
+        </button>
+      </form>}
       <a href={`/?${context}&mode=${signin?"signup":"signin"}`}>{signin?"Create an account":"Already have an account? Sign in"}</a>
     </> : !user ? <section className="onboarding">
       <div className="onboarding-copy">
@@ -72,6 +86,10 @@ export default async function Home({searchParams}:{searchParams:Promise<Record<s
       <form action={joinPact}>{contextFields}{!invited && <label>Four-digit invite code<input name="code" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} required placeholder="0000"/></label>}
         <div className="account-actions"><button className="button primary">Join pact</button><a href="/">Cancel</a></div></form></> :
     <><h1>My pacts</h1>{choices}<a href="/pacts">Open workspace</a>{pacts.length===0 && <p>Create a pact or join one with an invite from a friend.</p>}
+      {canLinkGoogle && <form action={startGoogle}>
+        <input type="hidden" name="link" value="true" />
+        <button className="button secondary">Link Google account</button>
+      </form>}
       {pacts.map(p=><article className="pact-row" key={p.id}><div><h2>{p.activity}</h2><p>{p.frequency} · {p.days} days</p>{p.consequence && <p>Missed check-in agreement: {p.consequence}</p>}<p>Invite code <strong>{p.code}</strong></p></div><Invite token={p.invite}/></article>)}
     </>}
   </main>;

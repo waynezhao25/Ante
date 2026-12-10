@@ -21,6 +21,14 @@ Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Run `npm run build` for a p
 
 The landing page supports email/password accounts, pact creation, and joining by four-digit code or shared link. Account and membership data live in a server-side SQLite file under `.lockedin/`. Set `LOCKEDIN_DATA_DIR` to use a persistent volume.
 
+### Google sign-in
+
+Create an OAuth client of type **Web application** in Google Auth Platform. Add `http://127.0.0.1:3000/account/google/callback` to its authorized redirect URIs for local development. Add the accounts you’ll use to the test-user list if the Google app uses testing mode. [Google OpenID Connect setup](https://developers.google.com/identity/openid-connect/openid-connect)
+
+Copy `.env.example` to `.env.local`, fill in the Google client ID and secret, and restart the app. For hosting, set `GOOGLE_REDIRECT_URI` to the public HTTPS callback URL and register that exact URL with Google.
+
+**Sign in with Google** works from either sign-in or sign-up. If you already have a password account with the same email address, sign in with your password and choose **Link Google account** in My pacts to keep your existing memberships and history.
+
 ### Workspace
 
 Open the workspace from My pacts to submit a written check-in or a JPEG, PNG, or WebP image (up to 1 MB). Pact members can browse their shared history and review each other’s submissions. One peer decision completes a review, and a revision requires feedback.

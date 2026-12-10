@@ -3,22 +3,11 @@ import { randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { account, db, digest, frequencies } from "./store";
+import { account, db, digest, frequencies, startSession } from "./store";
+import { destination } from "./navigation";
 
 const derive = promisify(scrypt);
 const field = (data:FormData,key:string) => String(data.get(key) ?? "");
-function destination(data:FormData, error?:string) {
-  const q = new URLSearchParams();
-  const flow = field(data,"flow");
-  if (["create","join"].includes(flow)) q.set("flow",flow);
-  const invite = field(data,"invite");
-  if (/^[a-f0-9]{32}$/.test(invite)) q.set("invite",invite);
-  if (error) {
-    q.set("error",error);
-    if (field(data,"mode")==="signin") q.set("mode","signin");
-  }
-  return "/?"+q;
-}
 function limited(key:string,max:number) {
   const until = Date.now()+600000;
   const result = db().prepare(`INSERT INTO attempts VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET
@@ -33,19 +22,18 @@ export async function authenticate(data:FormData) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length>254 || password.length<10 || password.length>128) fail("Use a valid email and a password of 10–128 characters.");
   if (limited("auth:"+digest(email),12)) fail("Too many attempts. Try again in ten minutes.");
   let user = db().prepare("SELECT id,hash FROM users WHERE email=?").get(email);
-  const salt = signin && user ? String(user.hash).split(":")[0] : randomBytes(16).toString("hex");
+  const [storedSalt, storedHash] = signin ? String(user?.hash ?? "").split(":") : [];
+  const salt = storedSalt || randomBytes(16).toString("hex");
   const hash = await derive(password,salt,64) as Buffer;
   if (signin) {
-    if (!user || !timingSafeEqual(hash,Buffer.from(String(user.hash).split(":")[1],"hex"))) fail("Check your email and password.");
+    const expected = Buffer.from(storedHash ?? "", "hex");
+    if (!user || expected.length !== hash.length || !timingSafeEqual(hash, expected)) fail("Check your email and password.");
   } else {
     const added = db().prepare("INSERT INTO users(email,hash) VALUES(?,?) ON CONFLICT(email) DO NOTHING RETURNING id").get(email,salt+":"+hash.toString("hex"));
     if (!added) fail("Unable to create this account. Try signing in.");
     user = added;
   }
-  const token = randomBytes(32).toString("hex");
-  const ttl = 60*60*24*14;
-  db().prepare("INSERT INTO sessions VALUES(?,?,?)").run(digest(token),Number(user!.id),Date.now()+ttl*1000);
-  (await cookies()).set("lockedin_session",token,{httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"lax",path:"/",maxAge:ttl});
+  await startSession(Number(user!.id));
   redirect(destination(data));
 }
 export async function logout() {

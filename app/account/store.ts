@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { cookies } from "next/headers";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 let connection: DatabaseSync | undefined;
 export function db() {
@@ -23,6 +23,14 @@ export function db() {
 }
 export function digest(value: string) {
   return createHash("sha256").update(value).digest("hex");
+}
+export async function startSession(userId: number) {
+  const token = randomBytes(32).toString("hex");
+  const ttl = 60 * 60 * 24 * 14;
+  db().prepare("INSERT INTO sessions VALUES(?,?,?)").run(digest(token), userId, Date.now() + ttl * 1000);
+  (await cookies()).set("lockedin_session", token, {
+    httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: ttl,
+  });
 }
 export async function account() {
   const token = (await cookies()).get("lockedin_session")?.value;

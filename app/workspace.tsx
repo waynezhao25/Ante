@@ -12,7 +12,6 @@ import {
   LayoutDashboard,
   Plus,
   Search,
-  Sparkles,
   Upload,
   X,
 } from "lucide-react";
@@ -24,27 +23,23 @@ import {
 
 } from "./components/workspace-ui";
 import {
-  STORAGE_KEY,
-  leetcode,
   type Pact,
   dayKey,
   dateLabel,
-  seedProofs,
-  isProof,
   type Proof,
   type View,
 } from "./lib/proofs";
 
-export default function Workspace() {
-  const [proofs, setProofs] = useState<Proof[]>([]);
-  const [pacts, setPacts] = useState<Pact[]>([leetcode]);
-  const [pactId, setPactId] = useState(leetcode.id);
-  const activePact = pacts.find((p) => p.id === pactId) ?? leetcode;
-  const [ready, setReady] = useState(false);
+import { saveProof, saveReview } from "./pacts/actions";
+
+export default function Workspace({pacts, proofs}: {pacts: Pact[]; proofs: Proof[]}) {
+  const [pactId, setPactId] = useState("");
+  const activePact = pacts.find(p => p.id === pactId);
+  const [saving, setSaving] = useState(false);
   const [view, setView] = useState<View>("overview");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
-  const [modal, setModal] = useState<"submit" | "create" | "help" | null>(null);
+  const [modal, setModal] = useState<"submit" | "help" | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
@@ -57,62 +52,26 @@ export default function Workspace() {
   const [today, setToday] = useState("");
 
   useEffect(() => {
-    let initial = seedProofs();
-    try {
-      const workspace = localStorage.getItem("locked-in-workspace-v2");
-      const saved = workspace ? null : localStorage.getItem(STORAGE_KEY);
-      if (workspace) {
-        const data = JSON.parse(workspace);
-        if (Array.isArray(data.pacts) && data.pacts.every((p: Pact) =>
-          p && typeof p.id === "string" && typeof p.name === "string" && Number.isInteger(p.target) && p.target > 0
-        ) && data.pacts.some((p: Pact) => p.id === leetcode.id) &&
-          Array.isArray(data.proofs) && data.proofs.every(isProof)) {
-          setPacts(data.pacts);
-          initial = data.proofs;
-        }
-      }
-      if (saved) {
-        const parsed: unknown = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.every(isProof)) initial = parsed;
-      }
-    } catch {
-      setNotice(
-        "Browser storage is unavailable. Changes will last for this visit.",
-      );
-    }
-    setProofs(initial);
     setToday(dayKey(new Date()));
-    setReady(true);
     const timer = window.setInterval(() => setToday(dayKey(new Date())), 30000);
     return () => window.clearInterval(timer);
   }, []);
 
-  useEffect(() => {
-    if (!ready) return;
-    try {
-      localStorage.setItem("locked-in-workspace-v2", JSON.stringify({ pacts, proofs }));
-    } catch {
-      setNotice(
-        "Could not save in this browser. Your changes are available for this visit only.",
-      );
-    }
-  }, [pacts, proofs, ready]);
-
   const normalizedQuery = query.trim().toLowerCase();
   const ownToday = proofs.filter(
-    (p) => p.author === "Wayne" && dayKey(p.submittedAt) === today,
+    (p) => p.mine && dayKey(p.submittedAt) === today,
   );
   const reviewQueue = proofs.filter(
-    (p) => p.author !== "Wayne" && p.status === "pending",
+    (p) => !p.mine && p.status === "pending",
   );
   const currentProof = proofs.find((p) => p.id === selected);
   const filtered = proofs
     .filter(
       (p) =>
         (view !== "reviews" ||
-          (p.author !== "Wayne" && p.status === "pending")) &&
+          (!p.mine && p.status === "pending")) &&
         (filter === "all" ||
-          (filter === "mine" ? p.author === "Wayne" : p.status === filter)) &&
+          (filter === "mine" ? p.mine : p.status === filter)) &&
         `${p.problem} ${p.number} ${p.author}`
           .toLowerCase()
           .includes(normalizedQuery),
@@ -140,61 +99,29 @@ export default function Workspace() {
     setImage(undefined);
     setModal("submit");
   }
+  async function persist(operation: () => Promise<string | null>, message: string) {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const failure = await operation();
+      if (failure) setError(failure);
+      else {
+        closeModal();
+        setNotice(message);
+      }
+    } catch {
+      setError("Could not confirm the save. Refresh your workspace to check.");
+    } finally {
+      setSaving(false);
+    }
+  }
   function submitProof(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const number = pactId === leetcode.id ? String(Number(data.get("number"))) : "";
-    const problem = String(data.get("problem") || "").trim();
-    const text = String(data.get("explanation") || "").trim();
-    if (!problem || (!text && !image)) {
-      setError("Add a title and an explanation or image of your work.");
-      return;
-    }
-    if (number && proofs.some((p) => (p.pactId ?? leetcode.id) === pactId && p.author === "Wayne" && p.number === number)) {
-      setError(
-        "You already submitted this problem in this pact. Each problem counts once.",
-      );
-      return;
-    }
-    const proof: Proof = {
-      id: crypto.randomUUID(),
-      pactId,
-      author: "Wayne",
-      problem,
-      number,
-      text,
-      difficulty: String(data.get("difficulty") ?? ""),
-      submittedAt: new Date().toISOString(),
-      status: "pending",
-      ...(image ? { image } : {}),
-    };
-    setProofs((previous) => [proof, ...previous]);
-    closeModal();
-    setNotice("Proof saved. It’s in your submission history, awaiting review.");
+    void persist(() => saveProof(pactId, data), "Proof saved and ready for peer review.");
   }
   function reviewProof(status: "approved" | "rejected") {
-    if (!currentProof || currentProof.author === "Wayne") return;
-    if (status === "rejected" && !reason.trim()) {
-      setError("Add a reason so your friend knows what to improve.");
-      return;
-    }
-    setProofs((previous) =>
-      previous.map((p) =>
-        p.id === currentProof.id
-          ? {
-              ...p,
-              status,
-              review: `Wayne: ${reason.trim() || "Approved"}`,
-            }
-          : p,
-      ),
-    );
-    closeModal();
-    setNotice(
-      status === "approved"
-        ? "Proof approved."
-        : "Review saved with your feedback.",
-    );
+    if (currentProof) void persist(() => saveReview(currentProof.id, status, reason), "Review saved.");
   }
 
   return (
@@ -238,12 +165,11 @@ export default function Workspace() {
             </button>
           </div>
           <div className="profile">
-            <Avatar name="Wayne" />
+            <Avatar name="You" />
             <div>
-              <strong>Wayne</strong>
+              <strong>You</strong>
               <small>Personal workspace</small>
             </div>
-            <span className="profile-online" aria-label="Demo profile" />
           </div>
         </div>
       </aside>
@@ -251,9 +177,7 @@ export default function Workspace() {
       <div className="main-shell">
         <header className="topbar">
           <div className="topbar-right">
-            <span className="demo-badge">
-              <span /> Local demo
-            </span>
+            <a href="/">Manage pacts and invitations</a>
             <button
               className="icon-button mobile-help"
               aria-label="How it works"
@@ -261,7 +185,7 @@ export default function Workspace() {
             >
               <CircleHelp size={18} />
             </button>
-            <Avatar name="Wayne" small />
+            <Avatar name="You" small />
           </div>
         </header>
         <main id="workspace-content" tabIndex={-1}>
@@ -271,14 +195,7 @@ export default function Workspace() {
                 ? "My pacts"
                 : view === "history" ? "Submission history" : "Peer review"}
             </h1>
-            <button
-              className="button primary"
-              onClick={() => setModal("create")}
-              disabled={!ready}
-            >
-              <Plus size={18} />
-              Add pact
-            </button>
+            <a className="button primary" href="/?flow=create"><Plus size={18} /> Create a pact</a>
           </div>
 
           {notice && (
@@ -295,30 +212,26 @@ export default function Workspace() {
           )}
 
           {view === "overview" ? (
-            <section className="pact-list" aria-label="Habit pacts" aria-busy={!ready}>
+            <section className="pact-list" aria-label="Habit pacts">
+              {pacts.length === 0 && <p>Create a pact or <a href="/?flow=join">join one with a friend</a> to start checking in.</p>}
               {pacts.map((pact) => {
-                const count = ownToday.filter((proof) => (proof.pactId ?? leetcode.id) === pact.id).length;
+                const count = ownToday.filter((proof) => proof.pactId === pact.id).length;
                 return (
                   <article className="pact-row" key={pact.id}>
                     <div>
                       <h2>{pact.name}</h2>
                       <div className="pact-progress">
-                        <span className="tally" aria-hidden="true">
-                          {Array.from({ length: Math.min(pact.target, 8) }, (_, index) => (
-                            <i key={index} data-filled={ready && (index + 1) / Math.min(pact.target, 8) <= count / pact.target} />
-                          ))}
-                        </span>
-                        <span>{ready ? count : "—"} of {pact.target} {pact.id === leetcode.id ? "problems" : pact.target === 1 ? "check-in" : "check-ins"} submitted today</span>
+                        <span>{pact.frequency} · {count} submitted today</span>
                       </div>
                     </div>
-                    <button className="button secondary" disabled={!ready}
+                    <button className="button secondary"
                       aria-label={`Submit proof for ${pact.name}`} onClick={() => openSubmission(pact.id)}>
                       <Plus size={16} /> Submit proof
                     </button>
                   </article>
                 );
               })}
-              <p className="pact-cutoff">Daily cutoff · Midnight Pacific</p>
+              {pacts.length > 0 && <p className="pact-cutoff">Daily activity shown in Pacific time</p>}
             </section>
           ) : (
             <section className="submissions-panel">
@@ -359,10 +272,8 @@ export default function Workspace() {
                 <span>STATUS</span>
                 <span />
               </div>
-              <div className="proof-list" aria-live="polite" aria-busy={!ready}>
-                {!ready ? (
-                  <div className="empty-state">Loading your workspace…</div>
-                ) : filtered.length === 0 ? (
+              <div className="proof-list" aria-live="polite">
+                {filtered.length === 0 ? (
                   <div className="empty-state">
                     <CheckCheck size={30} />
                     <h3>
@@ -397,7 +308,7 @@ export default function Workspace() {
                               <span
                                 className={`difficulty ${proof.difficulty.toLowerCase()}`}
                               >
-                                {pacts.find((p) => p.id === (proof.pactId ?? leetcode.id))?.name}{proof.difficulty && ` · ${proof.difficulty}`}
+                                {pacts.find((p) => p.id === proof.pactId)?.name}{proof.difficulty && ` · ${proof.difficulty}`}
                               </span>
                               <span>·</span>
                               {proof.image
@@ -410,7 +321,7 @@ export default function Workspace() {
                           <Avatar name={proof.author} small />
                           <span>
                             <strong>
-                              {proof.author === "Wayne" ? "You" : proof.author}
+                              {proof.mine ? "You" : proof.author}
                             </strong>
                             <small>
                               {dayKey(proof.submittedAt) === today
@@ -435,33 +346,10 @@ export default function Workspace() {
         </main>
       </div>
 
-      {modal === "create" && (
-        <Modal title="Add pact" close={closeModal}>
-          <form onSubmit={(event) => {
-            event.preventDefault();
-            const data = new FormData(event.currentTarget);
-            const name = String(data.get("name")).trim();
-            if (!name || pacts.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
-              setError("Enter a unique pact name.");
-              return;
-            }
-            const pact = { id: crypto.randomUUID(), name, target: Number(data.get("target")) };
-            setPacts((previous) => [...previous, pact]);
-            navigate("overview");
-            closeModal();
-          }}>
-            <label>Habit or pact name<input name="name" required maxLength={80} placeholder="e.g. Reading" /></label>
-            <label>Check-ins per day<input name="target" type="number" required min={1} max={100} defaultValue={1} /></label>
-            {error && <p role="alert" className="form-error">{error}</p>}
-            <div className="modal-actions"><button className="button primary">Create pact</button></div>
-          </form>
-        </Modal>
-      )}
-
-      {modal === "submit" && (
+      {modal === "submit" && activePact && (
         <Modal title={`Submit proof · ${activePact.name}`} close={closeModal}>
           <form onSubmit={submitProof}>
-            {pactId === leetcode.id && (
+            {/leetcode/i.test(activePact.name) && (
             <div className="form-row">
               <label>
                 Problem number
@@ -484,12 +372,12 @@ export default function Workspace() {
               </label>
             </div>)}
             <label>
-              {pactId === leetcode.id ? "Problem name" : "Check-in title"}
+              {/leetcode/i.test(activePact.name) ? "Problem name" : "Check-in title"}
               <input
                 name="problem"
                 required
                 maxLength={120}
-                placeholder={pactId === leetcode.id ? "e.g. 3Sum" : undefined}
+                placeholder={/leetcode/i.test(activePact.name) ? "e.g. 3Sum" : undefined}
               />
             </label>
             <label>
@@ -510,9 +398,10 @@ export default function Workspace() {
                     ? "Image attached — choose another"
                     : "Add a screenshot or photo"}
               </strong>
-              <span>JPEG, PNG or WebP · up to 1 MB for this demo</span>
+              <span>JPEG, PNG or WebP · up to 1 MB </span>
               <input
                 aria-label="Upload proof image"
+                name="image"
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 onChange={(event) => {
@@ -560,7 +449,7 @@ export default function Workspace() {
               />
             )}
             <p className="form-note">
-              Saved in this browser. Your proof will appear in submission history.
+              Members of this pact can see your proof in submission history.
             </p>
             {error && (
               <p className="form-error" role="alert">
@@ -578,7 +467,7 @@ export default function Workspace() {
               <button
                 className="button primary"
                 type="submit"
-                disabled={readingFile}
+                disabled={readingFile || saving}
               >
                 <Plus size={17} />
                 Save proof
@@ -592,7 +481,7 @@ export default function Workspace() {
         <Modal title={currentProof.problem} close={closeModal}>
           <div className="detail-meta">
             <span>
-              {pacts.find((p) => p.id === (currentProof.pactId ?? leetcode.id))?.name} {currentProof.number && `· #${currentProof.number} · ${currentProof.difficulty}`}
+              {pacts.find((p) => p.id === currentProof.pactId)?.name} {currentProof.number && `· #${currentProof.number} · ${currentProof.difficulty}`}
             </span>
             <StatusBadge status={currentProof.status} />
           </div>
@@ -619,23 +508,13 @@ export default function Workspace() {
               alt={`Proof for ${currentProof.problem}`}
             />
           )}
-          <div className="analysis-box">
-            <h3>
-              <Sparkles size={16} />
-              {currentProof.analysis ? "AI summary · sample" : "AI analysis"}
-            </h3>
-            <p>
-              {currentProof.analysis ||
-                "Not connected in this demo. Your proof is saved and available for peer review."}
-            </p>
-          </div>
           {currentProof.review && (
             <div className="review-note">
               <strong>Peer feedback</strong>
               <p>{currentProof.review}</p>
             </div>
           )}
-          {currentProof.author !== "Wayne" &&
+          {!currentProof.mine &&
           currentProof.status === "pending" ? (
             <>
               <label>
@@ -655,19 +534,19 @@ export default function Workspace() {
                 </p>
               )}
               <p className="form-note">
-                In this demo, your review updates the proof’s status
+                Your review updates the proof’s status
                 immediately.
               </p>
               <div className="modal-actions">
                 <button
                   className="button secondary"
-                  onClick={() => reviewProof("rejected")}
+                  disabled={saving} onClick={() => reviewProof("rejected")}
                 >
                   Request revision
                 </button>
                 <button
                   className="button primary"
-                  onClick={() => reviewProof("approved")}
+                  disabled={saving} onClick={() => reviewProof("approved")}
                 >
                   <Check size={17} />
                   Approve proof
@@ -676,7 +555,7 @@ export default function Workspace() {
             </>
           ) : (
             <p className="form-note">
-              {currentProof.author === "Wayne"
+              {currentProof.mine
                 ? "Your friends can review this proof. You can’t review your own submission."
                 : "This review is saved in the submission history."}
             </p>
@@ -686,11 +565,7 @@ export default function Workspace() {
 
       {modal === "help" && (
         <Modal title="How pacts work" close={closeModal}>
-          <p>Add a habit and choose a daily target. Submit proof before midnight Pacific. Friends can review submissions after the cutoff.</p>
-          <p className="form-note">
-            This is a local frontend prototype with sample friends and AI
-            summaries. Accounts, shared storage and live AI are not connected.
-          </p>
+          <p>Create or join a pact, share your work, and review submissions from other members.</p>
           <button className="button primary full-width" onClick={closeModal}>
             Close
           </button>

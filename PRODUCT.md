@@ -14,7 +14,7 @@ The primary audience is the younger generation: friends who want to build consis
 
 Locked In helps friends follow through on daily coding practice through shared commitments, visible proof of work, and peer review. Success means completing the agreed daily practice and making each person's progress and unresolved reviews clear to the group.
 
-The README is the confirmed product intent. Its roadmap describes planned capabilities; the current implementation is a browser-local prototype.
+The README is the confirmed product intent. Its roadmap describes planned capabilities; the current implementation uses server-side SQLite.
 
 ## Positioning
 
@@ -29,21 +29,17 @@ The planned honor-system ledger records agreed missed-day penalties. Locked In d
 - Proof can be a photo of handwritten notes, a screenshot or photo of a solution, or a written explanation. Mobile-friendly submission matters because uploads are expected to include phone photos.
 - Players submit proof, review friends' work, and revisit submission history. Rejections need a reason; players cannot approve their own proofs.
 - The submission cutoff closes a day's submissions. AI analysis and peer review may finish later. Pending review alone must not make an on-time submission fail.
-- Intended daily evaluation uses distinct approved problems submitted on time, after reviews are resolved. Server timestamps are planned; the prototype uses device timestamps.
+- Intended daily evaluation uses distinct approved problems submitted on time, after reviews are resolved. The server records submission times.
 
 ## Capabilities and Constraints
 
 ### Implemented prototype
 
-The Next.js App Router, React, and TypeScript frontend provides a multi-pact overview with configurable daily check-in targets, proof submission, searchable submission history, and a peer-review queue. It accepts a written explanation or a JPEG, PNG, or WebP image up to 1 MB.
-
-Changes persist in the current browser's localStorage under `locked-in-workspace-v2`. This is not shared storage. Sample AI summaries are labeled; new submissions receive no real AI analysis. The demo uses Pacific calendar days and a midnight submission cutoff, with pending proofs available for later review.
+The Next.js app supports accounts, pact creation, invitations and a members-only workspace. SQLite stores proof submissions, image attachments, server timestamps and peer reviews. The workspace shows activity using Pacific calendar days.
 
 ### Planned MVP
 
-Authentication, pact creation and invite links, shared persistent storage, server timestamps, hosted vision-model analysis, group approval thresholds, review windows, finalized daily results, streaks, notifications, and an honor-system settlement ledger remain planned. Duplicate-image and explanation-similarity checks are also planned; AI-text detectors are excluded.
-
-The README contains proposed backend services and alternatives. Those proposals must not be presented as implemented integrations or settled vendor choices.
+AI analysis, configurable approval thresholds, review windows, finalized daily results, streaks and notifications remain planned.
 
 ### Scope boundaries
 
@@ -59,17 +55,17 @@ The MVP excludes solo or public pacts, LeetCode account integration, and time-ba
 
 ## Brand Commitments
 
-The product name is **Locked In**. Interface copy names habits, actions, and progress directly. The audience direction is younger users; it does not establish a specific visual style or require slang. Additional voice or identity commitments have not been confirmed.
+The product name is **Locked In**. Interface copy names habits, actions, and progress directly. The audience direction is younger users; it does not establish a specific visual style or require slang.
 
 ## Evidence on Hand
 
 - `README.md`: confirmed purpose, intended workflows, scope, roadmap, and open product questions.
 - `app/workspace.tsx`: interactive prototype and its current workflows.
-- `app/lib/proofs.ts`: proof model, sample submissions, validation, and date helpers.
+- `app/lib/proofs.ts`: proof types and Pacific date helpers.
 - `app/components/workspace-ui.tsx`: shared interface elements.
 - `app/layout.tsx`: product metadata.
 
-The sample members, proofs, and AI summaries demonstrate the interface; they are not customer evidence or live AI results. No customer testimonials, adoption metrics, or outcome benchmarks have been established.
+The onboarding heatmap illustrates a hypothetical practice habit. No customer testimonials, adoption metrics, or outcome benchmarks have been established.
 
 ## Product Principles
 

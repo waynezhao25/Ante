@@ -1,3 +1,4 @@
+import { migrate } from "../database/schema";
 import "server-only";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
@@ -11,15 +12,12 @@ export function db() {
   const dir = process.env.LOCKEDIN_DATA_DIR || join(process.cwd(), ".lockedin");
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const sql = new DatabaseSync(join(dir, "accounts.db"));
-  sql.exec(`
-    PRAGMA journal_mode=WAL;
-    PRAGMA foreign_keys=ON;
-    CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, hash TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), expires INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS pacts(id INTEGER PRIMARY KEY, activity TEXT NOT NULL, days INTEGER NOT NULL, frequency TEXT NOT NULL, consequence TEXT NOT NULL, code TEXT UNIQUE NOT NULL, invite TEXT UNIQUE NOT NULL, started INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS members(user INTEGER REFERENCES users(id), pact INTEGER REFERENCES pacts(id), PRIMARY KEY(user,pact));
-    CREATE TABLE IF NOT EXISTS attempts(key TEXT PRIMARY KEY, count INTEGER NOT NULL, until INTEGER NOT NULL);
-  `);
+  try {
+    migrate(sql);
+  } catch (error) {
+    sql.close();
+    throw error;
+  }
   connection = sql;
   return sql;
 }

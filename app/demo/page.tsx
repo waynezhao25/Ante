@@ -1,5 +1,5 @@
-import Workspace from "../workspace";
+import { redirect } from "next/navigation";
 
-export default function Home() {
-  return <Workspace />;
+export default function FormerDemo() {
+  redirect("/");
 }

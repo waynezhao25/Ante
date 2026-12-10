@@ -21,13 +21,11 @@ Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Run `npm run build` for a p
 
 The landing page supports email/password accounts, pact creation, and joining by four-digit code or shared link. Account and membership data live in a server-side SQLite file under `.lockedin/`. Set `LOCKEDIN_DATA_DIR` to use a persistent volume.
 
-The separate `/demo` frontend is a responsive Next.js App Router / React prototype with a pact overview, proof submission, searchable submission history, and a peer-review queue. You can submit an explanation or an image (JPEG, PNG, or WebP up to 1 MB), review sample friends' proofs, and revisit submissions after refreshing. Rejections require feedback, and your own proofs cannot be self-approved.
+### Workspace
 
-The interface follows the installed `interface-design` and `vercel-react-best-practices` conventions: a pact list with daily progress and a searchable submission log, warm paper surfaces, and one green action accent. Semantic CSS tokens define color, spacing, and control states. Typography uses local font stacks, so rendering does not depend on an external font request. Mobile navigation, keyboard focus, native dialogs, and reduced-motion preferences are supported.
+Open the workspace from My pacts to submit a written check-in or a JPEG, PNG, or WebP image (up to 1 MB). Pact members can browse their shared history and review each other’s submissions. One peer decision completes a review, and a revision requires feedback.
 
-`app/page.tsx` is the server entry point; `app/workspace.tsx` owns the interactive demo. Shared display components live in `app/components/workspace-ui.tsx`, and proof types, sample data, validation, and Pacific date helpers live in `app/lib/proofs.ts`.
-
-Demo data and changes are stored in this browser's `localStorage` under `locked-in-workspace-v2`. This is not shared or production storage; clearing browser storage resets the demo. Sample AI summaries are labeled, and new submissions do not receive real AI analysis. Demo proofs use browser storage. Server-backed proof review and final day evaluation remain planned. The demo uses device timestamps and Pacific calendar days with a midnight submission deadline; pending proofs remain available for later review.
+The server opens `.lockedin/accounts.db` on first database access. The migration in `app/database/schema.ts` upgrades existing accounts in place and initializes an empty database on a fresh install. Accounts, sessions, pacts, memberships, submissions, image attachments, and peer reviews use the same database. Browser demo records are never imported. The roadmap below describes planned capabilities including AI analysis.
 
 ---
 

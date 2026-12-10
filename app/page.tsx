@@ -36,7 +36,6 @@ export default async function Home({searchParams}:{searchParams:Promise<Record<s
         <h1>Bet on your habits.</h1>
         <p>Pick a habit with friends, share your progress, and hold each other accountable.</p>
         {choices}
-        <a className="onboarding-demo" href="/demo">Explore the demo</a>
       </div>
       <figure className="practice-diagram">
         <figcaption>
@@ -72,7 +71,7 @@ export default async function Home({searchParams}:{searchParams:Promise<Record<s
       {invited && <><p>{invited.frequency} · {invited.days} days</p>{invited.consequence && <p>Missed check-in agreement: {invited.consequence}</p>}</>}
       <form action={joinPact}>{contextFields}{!invited && <label>Four-digit invite code<input name="code" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} required placeholder="0000"/></label>}
         <div className="account-actions"><button className="button primary">Join pact</button><a href="/">Cancel</a></div></form></> :
-    <><h1>My pacts</h1>{choices}{pacts.length===0 && <p>Create a pact or join one with an invite from a friend.</p>}
+    <><h1>My pacts</h1>{choices}<a href="/pacts">Open workspace</a>{pacts.length===0 && <p>Create a pact or join one with an invite from a friend.</p>}
       {pacts.map(p=><article className="pact-row" key={p.id}><div><h2>{p.activity}</h2><p>{p.frequency} · {p.days} days</p>{p.consequence && <p>Missed check-in agreement: {p.consequence}</p>}<p>Invite code <strong>{p.code}</strong></p></div><Invite token={p.invite}/></article>)}
     </>}
   </main>;

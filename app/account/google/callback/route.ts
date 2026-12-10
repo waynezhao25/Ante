@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { authorizationCodeGrant } from "openid-client";
-import { account, db, startSession } from "../../store";
+import { account, startSession } from "../../store";
 import { destination } from "../../navigation";
 import { resolveGoogleAccount } from "../../../database/google-accounts";
 import { googleClient, googleSettings, type GoogleAttempt } from "../provider";
@@ -51,11 +51,12 @@ export async function GET(request: Request) {
       idTokenExpected: true,
     });
     const identity = tokens.claims();
-    if (!identity?.sub || identity.email_verified !== true || typeof identity.email !== "string" ||
-        !identity.email.trim() || identity.email.length > 254)
+    if (typeof identity?.sub !== "string" || !identity.sub || identity.sub.includes("\0") ||
+        identity.email_verified !== true || typeof identity.email !== "string" ||
+        !identity.email.trim() || identity.email.length > 254 || identity.email.includes("\0"))
       return finish("Choose a Google account with a verified email address.", next);
 
-    const result = resolveGoogleAccount(db(), { subject: identity.sub, email: identity.email }, attempt.linkUserId);
+    const result = await resolveGoogleAccount({ subject: identity.sub, email: identity.email }, attempt.linkUserId);
     if ("error" in result) return finish(result.error, next);
     if (!user) await startSession(result.userId);
     return finish(undefined, next);

@@ -1,0 +1,21 @@
+name: ante
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: ante
+      POSTGRES_USER: ante
+      POSTGRES_PASSWORD: ${ANTE_POSTGRES_PASSWORD:?Set ANTE_POSTGRES_PASSWORD in your local environment}
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ante -d ante"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  postgres_data:

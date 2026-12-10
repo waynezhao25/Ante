@@ -14,7 +14,7 @@ The primary audience is the younger generation: friends who want to build consis
 
 Ante helps friends follow through on daily coding practice through shared commitments, visible proof of work, and peer review. Success means completing the agreed daily practice and making each person's progress and unresolved reviews clear to the group.
 
-The README is the confirmed product intent. Its roadmap describes planned capabilities; the current implementation uses server-side SQLite.
+The README is the confirmed product intent. Its roadmap describes planned capabilities; the current implementation uses server-side PostgreSQL.
 
 ## Positioning
 
@@ -35,7 +35,7 @@ The planned honor-system ledger records agreed missed-day penalties. Ante does n
 
 ### Implemented prototype
 
-The Next.js app supports accounts, pact creation, invitations and a members-only workspace. SQLite stores proof submissions, image attachments, server timestamps and peer reviews. The workspace shows activity using Pacific calendar days.
+The Next.js app supports accounts, pact creation, invitations and a members-only workspace. PostgreSQL stores proof submissions, image attachments, server timestamps and peer reviews. The workspace shows activity using Pacific calendar days.
 
 ### Planned MVP
 

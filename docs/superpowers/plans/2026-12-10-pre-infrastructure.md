@@ -6,7 +6,7 @@
 
 ## Database recommendation
 
-**Use PostgreSQL for the hosted app and for local integration testing.** The README already lists it as the target. The current app uses a SQLite file on the same host as Next.js. That is a straightforward setup for one app instance with a persistent disk. PostgreSQL is a better fit when the web app and a future proof-analysis worker need shared access from separate hosts. SQLite allows one writer at a time and its current WAL setup requires the processes accessing the file to share a host. PostgreSQL supplies a client/server connection and transaction isolation for concurrent access. It also adds database setup, connection management, and backups. [SQLite WAL guide](https://sqlite.org/wal.html) · [PostgreSQL concurrency guide](https://www.postgresql.org/docs/current/mvcc-intro.html)
+**Use PostgreSQL for local testing and the hosted app.** The earlier pilot used a SQLite file on the Next.js host. PostgreSQL gives the app and a future proof-analysis worker shared database access from separate hosts. SQLite allows one writer at a time and its current WAL setup requires the processes accessing the file to share a host. PostgreSQL supplies a client/server connection and transaction isolation for concurrent access. It also adds database setup, connection management, and backups. [SQLite WAL guide](https://sqlite.org/wal.html) · [PostgreSQL concurrency guide](https://www.postgresql.org/docs/current/mvcc-intro.html)
 
 Make the switch locally after verifying the current flow. Keep a consistent SQLite backup if it contains accounts or submissions worth preserving. In that case, rehearse a one-time import into a disposable PostgreSQL database. A fresh database is enough if the existing data is disposable development data.
 
@@ -39,9 +39,9 @@ The pilot flow is create a pact → invite a friend → submit proof → review 
 
 ## 4. Move persistence to local PostgreSQL
 
-- [ ] Add versioned PostgreSQL migrations for accounts, sessions, pacts, memberships, rate limits, proofs, and reviews. Use a server-only `DATABASE_URL` and document how to create a fresh local database and run migrations. Keep existing image handling for the first parity check.
-- [ ] Port the queries in account and pact actions, the workspace page, and the proof image route. Preserve unique invite codes, atomic pact creation and membership, proof deduplication, membership-scoped reads, and peer-only review. Check that concurrent joins stay idempotent and concurrent review requests respect the chosen review rule.
-- [ ] If importing existing data, preserve row IDs, relationships, timestamps, and proof attachments. Verify row counts, representative attachments, and sign-in on a copy. Document how to return to the SQLite backup if a cutover is abandoned before PostgreSQL accepts new writes.
+- [x] Add versioned PostgreSQL migrations for accounts, Google account links, sessions, pacts, memberships, rate limits, proofs, and reviews. Use a server-only `DATABASE_URL` and document how to create a fresh local database and run migrations. Keep existing image handling for the first parity check.
+- [x] Port the queries in account and pact actions, the workspace page, and the proof image route. Preserve unique invite codes, atomic pact creation and membership, membership-scoped reads, and peer-only review. Check that concurrent joins stay idempotent and concurrent review requests respect the chosen review rule.
+- [x] If importing existing data, preserve row IDs, relationships, timestamps, and proof attachments. Verify row counts, representative attachments, sign-in by email and password, and Google account links on a copy. Document how to return to the SQLite backup if a cutover is abandoned before PostgreSQL accepts new writes.
 
 **Done when** a fresh PostgreSQL database can run the same two-account checks and a restart preserves the results. Use PostgreSQL for subsequent integration tests so they exercise the hosted database’s SQL and constraints.
 

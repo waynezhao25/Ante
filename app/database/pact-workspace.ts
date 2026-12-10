@@ -1,20 +1,38 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { Pool } from "pg";
 import { dayKey, type Pact, type Proof, type Status } from "../lib/proofs";
 
-export function readPactWorkspace(sql: DatabaseSync, viewerId: number, now: Date) {
+type WorkspaceRow = {
+  pact_id: number;
+  activity: string;
+  frequency: string;
+  member_id: number;
+} & ({ proof_id: null } | {
+  proof_id: number;
+  title: string;
+  problem_number: number | null;
+  difficulty: string;
+  explanation: string;
+  submitted_at: string;
+  has_image: boolean;
+  decision: Exclude<Status, "pending"> | null;
+  note: string | null;
+  reviewer: number | null;
+});
+
+export async function readPactWorkspace(sql: Pool, viewerId: number, now: Date) {
   const checkInDay = dayKey(now);
-  const rows = sql.prepare(`
-    SELECT p.id AS pact_id, p.activity, p.frequency, m.user AS member_id,
+  const { rows } = await sql.query<WorkspaceRow>(`
+    SELECT p.id AS pact_id, p.activity, p.frequency, m.user_id AS member_id,
       pr.id AS proof_id, pr.title, pr.problem_number, pr.difficulty, pr.explanation,
       pr.submitted_at, pr.image IS NOT NULL AS has_image, r.decision, r.note, r.reviewer
     FROM members viewer
     JOIN pacts p ON p.id=viewer.pact
-    JOIN members m ON m.pact=p.id AND m.user IS NOT NULL
-    LEFT JOIN proofs pr ON pr.pact=p.id AND pr.author=m.user
+    JOIN members m ON m.pact=p.id
+    LEFT JOIN proofs pr ON pr.pact=p.id AND pr.author=m.user_id
     LEFT JOIN reviews r ON r.proof=pr.id
-    WHERE viewer.user=?
-    ORDER BY p.id DESC, (m.user=viewer.user) DESC, m.user
-  `).all(viewerId);
+    WHERE viewer.user_id=$1
+    ORDER BY p.id DESC, (m.user_id=viewer.user_id) DESC, m.user_id
+  `, [viewerId]);
 
   const pacts: Pact[] = [];
   const proofs: Proof[] = [];
@@ -22,7 +40,7 @@ export function readPactWorkspace(sql: DatabaseSync, viewerId: number, now: Date
     const pactId = String(row.pact_id);
     let pact = pacts.at(-1);
     if (pact?.id !== pactId) {
-      pact = { id: pactId, name: String(row.activity), frequency: String(row.frequency), checkIns: [] };
+      pact = { id: pactId, name: row.activity, frequency: row.frequency, checkIns: [] };
       pacts.push(pact);
     }
 
@@ -36,13 +54,13 @@ export function readPactWorkspace(sql: DatabaseSync, viewerId: number, now: Date
 
     if (row.proof_id === null) continue;
     const submitted = new Date(Number(row.submitted_at));
-    const status = (row.decision ?? "pending") as Status;
+    const status = row.decision ?? "pending";
     if (dayKey(submitted) === checkInDay) checkIn[status] += 1;
 
     proofs.push({
       id: String(row.proof_id), pactId, mine: checkIn.mine, author: checkIn.label,
-      problem: String(row.title), number: String(row.problem_number ?? ""),
-      difficulty: String(row.difficulty), text: String(row.explanation),
+      problem: row.title, number: String(row.problem_number ?? ""),
+      difficulty: row.difficulty, text: row.explanation,
       submittedAt: submitted.toISOString(), status,
       image: row.has_image ? `/proofs/image?id=${row.proof_id}` : undefined,
       review: row.decision ? `Member ${row.reviewer}: ${row.note || row.decision}` : undefined,

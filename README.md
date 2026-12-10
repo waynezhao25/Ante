@@ -8,32 +8,46 @@ Ante lets a group of friends commit to a daily habit, submit proof each day, and
 
 My pacts starts with LeetCode. Add a habit and set its daily check-in target to track it alongside LeetCode.
 
-## Run the frontend
+## Run Ante locally
 
-Requires Node.js 22.16 or newer for built-in SQLite support.
+Requires Node.js 22.16 or newer and a PostgreSQL database. The included Compose service runs PostgreSQL 17 on loopback with a persistent volume.
+
+1. Copy `.env.example` to `.env.local` for a fresh setup. Generate a URL-safe password with `openssl rand -hex 24` and use it for both `ANTE_POSTGRES_PASSWORD` and the password in `DATABASE_URL`.
+2. Set `DATABASE_URL` to `postgresql://ante:PASSWORD@127.0.0.1:55432/ante`, replacing `PASSWORD` with the generated value.
+3. Start the database and apply migrations.
 
 ```sh
-npm install
+npm ci
+docker compose --env-file .env.local up -d --wait
+npm run db:migrate
 npm run dev
 ```
 
-Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Run `npm run build` for a production build and `npm run typecheck` to check TypeScript.
+Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Run `npm run build` for a production build and `npm run typecheck` to check TypeScript. An existing PostgreSQL server can be used by setting `DATABASE_URL` and running the migrations.
 
-The landing page supports email/password accounts, pact creation, and joining by four-digit code or shared link. Account and membership data live in a server-side SQLite file under `.lockedin/`. Set `LOCKEDIN_DATA_DIR` to use a persistent volume.
+### Import an existing SQLite workspace
+
+Stop the previous SQLite-backed app so it cannot accept writes during the import. With the PostgreSQL schema migrated and the destination tables empty, run:
+
+```sh
+npm run db:import-sqlite -- .lockedin/accounts.db
+```
+
+Use the original file path if the previous app used `LOCKEDIN_DATA_DIR`. The importer opens SQLite read-only and copies accounts, Google links, sessions, pacts, memberships, proofs, image bytes, reviews, and rate-limit records in one PostgreSQL transaction. Keep the SQLite file and pre-migration revision for rollback until PostgreSQL starts accepting new writes.
 
 ### Google sign-in
 
 Create an OAuth client of type **Web application** in Google Auth Platform. Add `http://127.0.0.1:3000/account/google/callback` to its authorized redirect URIs for local development. Add the accounts you’ll use to the test-user list if the Google app uses testing mode. [Google OpenID Connect setup](https://developers.google.com/identity/openid-connect/openid-connect)
 
-Copy `.env.example` to `.env.local`, fill in the Google client ID and secret, and restart the app. For hosting, set `GOOGLE_REDIRECT_URI` to the public HTTPS callback URL and register that exact URL with Google.
+Fill in the Google client ID and secret in `.env.local`, then restart the app. For hosting, set `GOOGLE_REDIRECT_URI` to the public HTTPS callback URL and register that exact URL with Google.
 
 **Sign in with Google** works from either sign-in or sign-up. If you already have a password account with the same email address, sign in with your password and choose **Link Google account** in My pacts to keep your existing memberships and history.
 
-### Workspace
+### Current workspace
 
 Open the workspace from My pacts to submit a written check-in or a JPEG, PNG, or WebP image (up to 1 MB). Pact members can browse their shared history and review each other’s submissions. One peer decision completes a review, and a revision requires feedback.
 
-The server opens `.lockedin/accounts.db` on first database access. The migration in `app/database/schema.ts` upgrades existing accounts in place and initializes an empty database on a fresh install. Accounts, sessions, pacts, memberships, submissions, image attachments, and peer reviews use the same database. Browser demo records are never imported. The roadmap below describes planned capabilities including AI analysis.
+Accounts, sessions, pacts, memberships, submissions, image attachments, and peer reviews use PostgreSQL. The current workspace stores JPEG, PNG, and WebP images in the database.
 
 ---
 
@@ -145,8 +159,8 @@ Verdicts are `likely_valid`, `needs_attention`, or `invalid`. The AI handles:
 | Layer | Choice |
 |---|---|
 | Frontend + API | Next.js (App Router) + TypeScript |
-| Auth | Auth.js or Clerk (Google sign-in, invite links) |
-| Database | PostgreSQL + Drizzle/Prisma, `pgvector` for similarity checks |
+| Auth | Email and password, plus Google OpenID Connect |
+| Database | PostgreSQL with `pg` and versioned SQL migrations |
 | File storage | AWS S3 with presigned uploads |
 | Background jobs | AWS SQS + Lambda (or Inngest) |
 | AI | Hosted vision LLM API with structured output, plus an embeddings API |

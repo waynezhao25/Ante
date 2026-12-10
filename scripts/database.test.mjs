@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { Client } from "pg";
+import { importSQLite, migratePostgres } from "./database.mjs";
+import { migrate as migrateSQLite } from "../app/database/schema.ts";
+
+async function sqliteFixture(t, version) {
+  const dir = await mkdtemp(join(process.cwd(), ".ante-import-test-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, "accounts.db");
+  const sqlite = new DatabaseSync(path);
+  try {
+    migrateSQLite(sqlite);
+    sqlite.exec(`
+      INSERT INTO users VALUES (10, 'owner@example.test', 'saved-hash'), (20, 'peer@example.test', '');
+      INSERT INTO sessions VALUES ('saved-token', 10, 4102444800000);
+      INSERT INTO pacts VALUES (11, 'Study', 30, 'Every day', '', '0012', 'invite', 1760000000000);
+      INSERT INTO members VALUES (10, 11), (20, 11);
+      INSERT INTO attempts VALUES ('saved-key', 3, 4102444800000);
+      INSERT INTO proofs VALUES (30, 11, 10, 'Problem', NULL, '', '', X'AABBCC', 'image/png', 1760000001000);
+      INSERT INTO reviews VALUES (30, 20, 'approved', 'Nice work', 1760000002000);
+      INSERT INTO google_accounts VALUES ('saved-google-sub', 20);
+    `);
+    if (version < 2) sqlite.exec("DROP TABLE google_accounts");
+    if (version === 0) sqlite.exec("DROP TABLE reviews; DROP TABLE proofs");
+    sqlite.exec(`PRAGMA user_version=${version}`);
+  } finally {
+    sqlite.close();
+  }
+  return path;
+}
+
+async function postgresFixture(t) {
+  const client = new Client({ connectionString: process.env.TEST_DATABASE_URL });
+  await client.connect();
+  const schema = `ante_import_${randomUUID().replaceAll("-", "")}`;
+  t.after(async () => {
+    try {
+      await client.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+    } finally {
+      await client.end();
+    }
+  });
+  await client.query(`CREATE SCHEMA ${schema}`);
+  await client.query(`SET search_path TO ${schema}`);
+  return client;
+}
+
+test("migrates PostgreSQL twice without reapplying the schema", { skip: !process.env.TEST_DATABASE_URL }, async (t) => {
+  const client = await postgresFixture(t);
+  await migratePostgres(client);
+  await migratePostgres(client);
+  assert.deepEqual((await client.query("SELECT name FROM ante_migrations")).rows, [{ name: "001-initial.sql" }]);
+});
+
+for (const version of [0, 1, 2]) {
+  test(`imports SQLite v${version} with original IDs and bytes into an empty PostgreSQL schema`, { skip: !process.env.TEST_DATABASE_URL }, async (t) => {
+    const client = await postgresFixture(t);
+    const path = await sqliteFixture(t, version);
+    const before = await readFile(path);
+    await migratePostgres(client);
+    await importSQLite(client, path);
+
+    assert.deepEqual(await readFile(path), before);
+    assert.deepEqual((await client.query("SELECT id, hash FROM users ORDER BY id")).rows, [
+      { id: 10, hash: "saved-hash" }, { id: 20, hash: "" },
+    ]);
+    assert.deepEqual((await client.query("SELECT * FROM sessions")).rows, [
+      { token: "saved-token", user_id: 10, expires: "4102444800000" },
+    ]);
+    assert.deepEqual((await client.query("SELECT code FROM pacts")).rows, [{ code: "0012" }]);
+    assert.deepEqual((await client.query("SELECT * FROM attempts")).rows, [
+      { key: "saved-key", count: 3, until: "4102444800000" },
+    ]);
+    assert.deepEqual((await client.query("SELECT id, image, submitted_at FROM proofs")).rows,
+      version === 0 ? [] : [{ id: 30, image: Buffer.from("aabbcc", "hex"), submitted_at: "1760000001000" }]);
+    assert.deepEqual((await client.query("SELECT proof, reviewer, decision FROM reviews")).rows,
+      version === 0 ? [] : [{ proof: 30, reviewer: 20, decision: "approved" }]);
+    assert.deepEqual((await client.query("SELECT * FROM google_accounts")).rows,
+      version < 2 ? [] : [{ subject: "saved-google-sub", user_id: 20 }]);
+    await assert.rejects(importSQLite(client, path), /must be empty/);
+    assert.deepEqual((await client.query("INSERT INTO users(email,hash) VALUES('new@example.test','') RETURNING id")).rows,
+      [{ id: 21 }]);
+    assert.deepEqual((await client.query("INSERT INTO pacts(activity,days,frequency,consequence,code,invite,started) VALUES('Read', 1, 'Every day', '', '0013', 'new-invite', 0) RETURNING id")).rows,
+      [{ id: 12 }]);
+    assert.deepEqual((await client.query("INSERT INTO proofs(pact,author,title,explanation,submitted_at) VALUES(11, 20, 'Proof', 'Details', 0) RETURNING id")).rows,
+      [{ id: version === 0 ? 1 : 31 }]);
+  });
+}
+
+test("rolls back the entire import when a source row violates target constraints", { skip: !process.env.TEST_DATABASE_URL }, async (t) => {
+  const client = await postgresFixture(t);
+  const path = await sqliteFixture(t, 2);
+  const sqlite = new DatabaseSync(path);
+  try {
+    sqlite.exec("PRAGMA foreign_keys=OFF; INSERT INTO members VALUES(999, 11)");
+  } finally {
+    sqlite.close();
+  }
+  await migratePostgres(client);
+  await assert.rejects(importSQLite(client, path), { code: "23503" });
+  assert.deepEqual((await client.query("SELECT id FROM users")).rows, []);
+  assert.deepEqual((await client.query("INSERT INTO users(email,hash) VALUES('new@example.test','') RETURNING id")).rows,
+    [{ id: 1 }]);
+});

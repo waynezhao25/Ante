@@ -1,7 +1,9 @@
 import Image from "next/image";
 import Brand from "./components/brand";
-import { account, db, frequencies, type PactRecord } from "./account/store";
+import { account, frequencies, type PactRecord } from "./account/store";
+import { db } from "./database/postgres";
 import { authenticate, createPact, joinPact, logout } from "./account/actions";
+import { isInviteToken } from "./account/navigation";
 import Invite from "./account/invite";
 import { startGoogle } from "./account/google/actions";
 import { googleSettings } from "./account/google/provider";
@@ -11,18 +13,27 @@ export default async function Home({searchParams}:{searchParams:Promise<Record<s
   const params=await searchParams;
   const user=await account();
   const googleEnabled = Boolean(googleSettings());
-  const canLinkGoogle = googleEnabled && user &&
-    !db().prepare("SELECT 1 FROM google_accounts WHERE user_id=?").get(user.id);
   const token=typeof params.invite==="string" ? params.invite : "";
-  const invited=token ? db().prepare("SELECT activity,days,frequency,consequence FROM pacts WHERE invite=?").get(token) as Pick<PactRecord,"activity"|"days"|"frequency"|"consequence">|undefined : undefined;
   const flow=token ? "join" : params.flow==="create" || params.flow==="join" ? params.flow : "";
+  const [linkedGoogle, inviteResult, pactResult] = await Promise.all([
+    googleEnabled && user ? db().query("SELECT 1 FROM google_accounts WHERE user_id=$1", [user.id]) : null,
+    isInviteToken(token) ? db().query<Pick<PactRecord, "activity" | "days" | "frequency" | "consequence">>(
+      "SELECT activity,days,frequency,consequence FROM pacts WHERE invite=$1", [token],
+    ) : null,
+    user && !flow ? db().query<PactRecord>(`
+      SELECT p.id,p.activity,p.days,p.frequency,p.consequence,p.code,p.invite
+      FROM members m JOIN pacts p ON m.pact=p.id WHERE m.user_id=$1 ORDER BY p.id DESC
+    `, [user.id]) : null,
+  ]);
+  const canLinkGoogle = linkedGoogle?.rowCount === 0;
+  const invited = inviteResult?.rows[0];
+  const pacts = pactResult?.rows ?? [];
   const signin=params.mode==="signin";
   const context=new URLSearchParams();
   if(flow) context.set("flow",flow);
   if(token) context.set("invite",token);
   const contextFields=<><input type="hidden" name="flow" value={flow}/><input type="hidden" name="invite" value={token}/></>;
   const choices=<div className="account-actions"><a className="button primary" href="/?flow=create">Create a pact</a><a className="button secondary" href="/?flow=join">Join a pact</a></div>;
-  const pacts=user && !flow ? db().prepare("SELECT pacts.* FROM members JOIN pacts ON pact=pacts.id WHERE user=? ORDER BY pacts.id DESC").all(user.id) as PactRecord[] : [];
   return <main className="account-shell">
     <header><Brand />
     {user ? <form action={logout}><button className="button secondary">Sign out</button></form> : <a href={`/?${context}&mode=signin`}>Sign in</a>}</header>

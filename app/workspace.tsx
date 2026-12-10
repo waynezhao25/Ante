@@ -1,6 +1,7 @@
 "use client";
 
 import Brand from "./components/brand";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowUpRight,
@@ -27,12 +28,29 @@ import {
   dayKey,
   dateLabel,
   type Proof,
+  type Status,
   type View,
 } from "./lib/proofs";
 
 import { saveProof, saveReview } from "./pacts/actions";
 
-export default function Workspace({pacts, proofs}: {pacts: Pact[]; proofs: Proof[]}) {
+const checkInStatuses: Status[] = ["pending", "approved", "rejected"];
+const checkInDateFormatter = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC",
+  month: "short",
+  day: "numeric",
+});
+
+export default function Workspace({
+  pacts,
+  proofs,
+  checkInDay,
+}: {
+  pacts: Pact[];
+  proofs: Proof[];
+  checkInDay: string;
+}) {
+  const router = useRouter();
   const [pactId, setPactId] = useState("");
   const activePact = pacts.find(p => p.id === pactId);
   const [saving, setSaving] = useState(false);
@@ -47,20 +65,39 @@ export default function Workspace({pacts, proofs}: {pacts: Pact[]; proofs: Proof
   const [image, setImage] = useState<string | undefined>();
   const [readingFile, setReadingFile] = useState(false);
   const fileReader = useRef<FileReader | null>(null);
+  const [observedDay, setObservedDay] = useState(checkInDay);
 
   useEffect(() => () => fileReader.current?.abort(), []);
-  const [today, setToday] = useState("");
 
   useEffect(() => {
-    setToday(dayKey(new Date()));
-    const timer = window.setInterval(() => setToday(dayKey(new Date())), 30000);
-    return () => window.clearInterval(timer);
-  }, []);
+    let lastRefresh = -Infinity;
+    function updateDay(returning = false) {
+      if (document.hidden) return;
+      const day = dayKey(new Date());
+      setObservedDay(day);
+      const now = performance.now();
+      if ((returning || day > checkInDay) && now - lastRefresh >= 1000) {
+        lastRefresh = now;
+        router.refresh();
+      }
+    }
+
+    const onReturn = () => updateDay(true);
+    updateDay();
+    const timer = window.setInterval(updateDay, 30000);
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", onReturn);
+    };
+  }, [checkInDay, router]);
+
+  const snapshotIsPast = observedDay > checkInDay;
+  const checkInDate = checkInDateFormatter.format(new Date(checkInDay));
 
   const normalizedQuery = query.trim().toLowerCase();
-  const ownToday = proofs.filter(
-    (p) => p.mine && dayKey(p.submittedAt) === today,
-  );
   const reviewQueue = proofs.filter(
     (p) => !p.mine && p.status === "pending",
   );
@@ -215,19 +252,42 @@ export default function Workspace({pacts, proofs}: {pacts: Pact[]; proofs: Proof
             <section className="pact-list" aria-label="Habit pacts">
               {pacts.length === 0 && <p>Create a pact or <a href="/?flow=join">join one with a friend</a> to start checking in.</p>}
               {pacts.map((pact) => {
-                const count = ownToday.filter((proof) => proof.pactId === pact.id).length;
+                const mine = pact.checkIns.find((member) => member.mine);
+                const count = mine ? mine.pending + mine.approved + mine.rejected : 0;
                 return (
                   <article className="pact-row" key={pact.id}>
                     <div>
                       <h2>{pact.name}</h2>
                       <div className="pact-progress">
-                        <span>{pact.frequency} · {count} submitted today</span>
+                        <span>
+                          {pact.frequency} · {count} submitted {snapshotIsPast ? `on ${checkInDate}` : "today"}
+                        </span>
                       </div>
                     </div>
                     <button className="button secondary"
                       aria-label={`Submit proof for ${pact.name}`} onClick={() => openSubmission(pact.id)}>
                       <Plus size={16} /> Submit proof
                     </button>
+                    <div className="pact-check-ins">
+                      <h3>{snapshotIsPast ? `Check-ins for ${checkInDate}` : "Today’s check-ins"}</h3>
+                      <ul className="pact-check-in-list" role="list">
+                        {pact.checkIns.map((member) => {
+                          const statuses = checkInStatuses.filter((status) => member[status] > 0);
+                          return (
+                            <li key={member.memberId}>
+                              <strong>{member.label}</strong>
+                              {statuses.length ? (
+                                <div className="pact-check-in-statuses">
+                                  {statuses.map((status) => (
+                                    <StatusBadge key={status} status={status} count={member[status]} />
+                                  ))}
+                                </div>
+                              ) : <span className="muted">No check-in yet</span>}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
                   </article>
                 );
               })}
@@ -324,7 +384,7 @@ export default function Workspace({pacts, proofs}: {pacts: Pact[]; proofs: Proof
                               {proof.mine ? "You" : proof.author}
                             </strong>
                             <small>
-                              {dayKey(proof.submittedAt) === today
+                              {!snapshotIsPast && dayKey(proof.submittedAt) === checkInDay
                                 ? "Today"
                                 : dateLabel(proof.submittedAt).split(",")[0]}
                             </small>

@@ -20,7 +20,10 @@ export function Avatar({
   );
 }
 
-export function StatusBadge({ status }: { status: Status }) {
+export function StatusBadge({ status, count }: { status: Status; count?: number }) {
+  const label = status === "pending"
+    ? "Awaiting review"
+    : status === "approved" ? "Approved" : "Needs revision";
   return (
     <span className={`badge ${status}`}>
       {status === "approved" ? (
@@ -30,11 +33,7 @@ export function StatusBadge({ status }: { status: Status }) {
       ) : (
         <X size={13} />
       )}
-      {status === "pending"
-        ? "Awaiting review"
-        : status === "approved"
-          ? "Approved"
-          : "Needs revision"}
+      {count === undefined ? label : `${count} ${label.toLowerCase()}`}
     </span>
   );
 }

@@ -1,5 +1,13 @@
 export type Status = "pending" | "approved" | "rejected";
-export type Pact = { id: string; name: string; frequency: string };
+export type MemberCheckIn = {
+  memberId: string;
+  label: string;
+  mine: boolean;
+  pending: number;
+  approved: number;
+  rejected: number;
+};
+export type Pact = { id: string; name: string; frequency: string; checkIns: MemberCheckIn[] };
 export type Proof = {
   pactId: string;
   id: string;

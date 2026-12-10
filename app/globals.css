@@ -1150,6 +1150,40 @@ dialog::backdrop {
 }
 .tally i[data-filled="true"] { background: var(--accent-ink); }
 .pact-cutoff { margin-top: var(--space-4); color: var(--ink-muted); font-size: 12px; }
+.pact-check-ins {
+  flex: 0 0 100%;
+  min-width: 0;
+}
+.pact-check-ins h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.pact-check-in-list {
+  max-width: 36rem;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pact-check-in-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 7rem) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--rule-soft);
+  font-size: 13px;
+}
+.pact-check-in-list > li > strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.pact-check-in-statuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+.pact-check-in-statuses .badge { font-size: 12px; }
 
 .account-shell { max-width: 700px; padding: var(--space-6); }
 .account-shell header, .account-actions { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }

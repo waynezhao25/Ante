@@ -6,7 +6,7 @@
 
 Ante lets a group of friends commit to a daily habit, submit proof each day, and have that proof checked by an AI assistant and approved by the rest of the group. Anyone who misses a day owes the agreed penalty. The app never holds money. It keeps score, and friends pay each other directly.
 
-My pacts starts with LeetCode. Add a habit and set its daily check-in target to track it alongside LeetCode.
+LeetCode practice is an example pact. Friends can also set a check-in target for another habit.
 
 ## Run Ante locally
 
@@ -47,7 +47,7 @@ Fill in the Google client ID and secret in `.env.local`, then restart the app. F
 
 Open the workspace from My pacts to submit a written check-in or a JPEG, PNG, or WebP image (up to 1 MB). Pact members can browse their shared history and review each other’s submissions. One peer decision completes a review, and a revision requires feedback.
 
-Accounts, sessions, pacts, memberships, submissions, image attachments, and peer reviews use PostgreSQL. The current workspace stores JPEG, PNG, and WebP images in the database.
+Accounts, sessions, pacts, memberships, submissions, image attachments, and peer reviews use PostgreSQL. The current workspace stores JPEG, PNG, and WebP images in the database. In-app capture and private media storage are planned in the workflow below.
 
 ---
 
@@ -64,20 +64,17 @@ This project started with a group of friends who wanted to keep each other consi
 
 ---
 
-## How it works
+## Planned pact workflow
 
 1. **Create a pact.** One person sets up the pact and invites friends by link. The pact defines:
-   - the **rule** (e.g. *2 LeetCode problems per day*)
+   - the **rule** (e.g. *one approved coding-practice check-in per day*)
    - the **length** (e.g. 30 days)
    - the **daily cutoff** and timezone
    - the **penalty** (e.g. $5 per missed day) and **where it goes** (split among players who complete the pact, or into a group fund)
-2. **Submit proof daily.** For each problem, a player uploads one of:
-   - a photo of **handwritten notes**
-   - a **screenshot or photo** of the solution
-   - a **short written explanation** of the solution
-3. **AI analysis.** An AI assistant reads the proof, works out which problem it's for, checks whether the work actually solves that problem, and logs it with a short summary and a verdict.
+2. **Capture proof in Ante.** Each new submission requires one capture made from the proof screen. Take a photo of handwritten code or a computer screen showing your work, such as a LeetCode solution, or record a time-lapse of yourself working. Preview the capture, retake it if needed, then submit it to your pact.
+3. **AI analysis.** An AI assistant summarizes the captured work and flags evidence that may need a closer look.
 4. **Peer approval.** The other players in the pact review the proof, with the AI summary next to it, and approve or reject it.
-5. **Submission deadline and later results.** The daily cutoff determines which submissions belong to that day; it does not require a pass/fail result. Submission history remains available for later review. Once reviews are resolved under the pact's review policy, the day is evaluated based on distinct approved problems submitted on time.
+5. **Submission deadline and later results.** The server records when proof was submitted and assigns it to a pact day. Reviews can finish after the cutoff. Once reviews are resolved, the day is evaluated using the number of approved proofs submitted on time.
 6. **Settle up.** When the pact ends, Ante calculates who owes whom and generates payment links (e.g. Venmo). Recipients confirm when they've been paid.
 
 ---
@@ -86,7 +83,7 @@ This project started with a group of friends who wanted to keep each other consi
 
 - **Friends only.** Ante relies on trust between people who know each other. There are no public or stranger pacts, because strangers have no reason to pay up.
 - **No real betting.** Ante does not hold, pool, or transfer money. Stakes work on the honor system and are settled directly between friends.
-- **No account linking.** Ante does not connect to LeetCode or any other platform. Players prove their work by uploading it.
+- **Proof captured in Ante.** Members use the camera from the proof screen to take a photo or record a time-lapse. This flow also works for LeetCode practice.
 - **AI assists, humans decide.** The AI summarizes and flags proofs so they're quick to review. Other players make the final call.
 
 ---
@@ -95,12 +92,11 @@ This project started with a group of friends who wanted to keep each other consi
 
 ### AI assistant
 
-Ante calls a hosted, vision-capable LLM API. We don't train a model. For each proof, the API returns structured JSON:
+The planned AI worker sends photos or selected video frames to a hosted, vision-capable model. An example response for a photo of a solution follows.
 
 ```json
 {
-  "problem": { "name": "Two Sum", "number": 1, "confidence": 0.93 },
-  "proofType": "handwritten_notes",
+  "proofType": "photo",
   "approachSummary": "Single-pass hash map storing complement → index",
   "complexity": "O(n) time, O(n) space",
   "looksCorrect": true,
@@ -109,11 +105,7 @@ Ante calls a hosted, vision-capable LLM API. We don't train a model. For each pr
 }
 ```
 
-Verdicts are `likely_valid`, `needs_attention`, or `invalid`. The AI handles:
-- reading handwritten notes and screenshots
-- figuring out which LeetCode problem the proof is for
-- checking that the approach is correct and is more than a restatement of the problem
-- flagging proofs that are thin, off-topic, or suspicious
+The AI reads visible work from photos or video frames, summarizes the approach where it can, and flags unclear or off-topic evidence. Verdicts are `likely_valid`, `needs_attention`, or `invalid`.
 
 ### Peer review
 
@@ -121,14 +113,13 @@ Verdicts are `likely_valid`, `needs_attention`, or `invalid`. The AI handles:
 - A rejection must include a reason.
 - The AI summary sits next to the proof, so reviewing takes seconds.
 - Proofs must be **submitted** before the daily cutoff (server timestamp). AI analysis and peer review may finish afterward; a timely submission does not fail simply because review is still pending.
-- Keep submission history by player and pact day, including original proof images/text, server timestamps, AI analyses, review decisions, and current review status. Friends can revisit submissions and review pending proofs after the cutoff.
+- Keep submission history by player and pact day, including the captured photo or video, server timestamp, AI analysis, review decision, and current status. Pact members can revisit submissions and review pending proofs after the cutoff.
 - Review-window length and the handling of unresolved reviews remain open decisions, separate from the submission deadline.
 
 ### Anti-cheat
 
-- **No double counting.** Each problem counts once per player per pact.
-- **Reused images.** Perceptual hashing flags images that have been uploaded before.
-- **Copied explanations.** Embedding similarity flags written explanations that closely match another player's proof for the same problem.
+- **One check-in per capture.** Retrying the same submission should preserve a single proof.
+- **Reused captures.** Planned similarity checks flag photos or video frames that closely match prior evidence.
 - **Human backstop.** Reviewers can reject anything that looks off. We don't use AI-text detectors, because they're unreliable and produce false accusations.
 
 ---
@@ -136,10 +127,10 @@ Verdicts are `likely_valid`, `needs_attention`, or `invalid`. The AI handles:
 ## MVP scope
 
 **In scope**
-- Web app (mobile-friendly, since most uploads will be phone photos)
+- Mobile-friendly web app for camera capture and review
 - Friend-group pacts with invite links
-- Count-based rules: *N distinct LeetCode problems per day*
-- Proof upload: image(s) or written explanation
+- Count-based rules using approved check-ins per day
+- One photo or time-lapse video captured inside Ante for each new proof
 - AI analysis with structured output
 - Peer approve/reject with a review window
 - Persistent submission history for later review, daily pass/fail evaluation after review resolution, streaks, and a group feed
@@ -161,7 +152,7 @@ Verdicts are `likely_valid`, `needs_attention`, or `invalid`. The AI handles:
 | Frontend + API | Next.js (App Router) + TypeScript |
 | Auth | Email and password, plus Google OpenID Connect |
 | Database | PostgreSQL with `pg` and versioned SQL migrations |
-| File storage | AWS S3 with presigned uploads |
+| File storage | Private AWS S3 objects for photos and time-lapse videos |
 | Background jobs | AWS SQS + Lambda (or Inngest) |
 | AI | Hosted vision LLM API with structured output, plus an embeddings API |
 | Validation | zod |
@@ -170,14 +161,15 @@ Verdicts are `likely_valid`, `needs_attention`, or `invalid`. The AI handles:
 ### Proof pipeline
 
 ```
-Client uploads proof → S3 (presigned URL)
-POST /proofs → proof row created (status: analyzing) → job enqueued
+Ante camera → photo or time-lapse preview → member submits capture
+Capture → private media storage → proof row created → peer review
+When AI is enabled, proof creation enqueues analysis before peer review
 
 Worker:
-  1. Load image from S3 / proof text
+  1. Load the photo or sample frames from the time-lapse
   2. Call LLM API with system prompt + proof + JSON schema
   3. Validate response with zod (retry once on failure)
-  4. Embed explanation → pgvector; run duplicate checks
+  4. Check for reused evidence
   5. Set status → pending_review; notify other players
 
 Scheduled jobs:
@@ -189,26 +181,28 @@ Scheduled jobs:
 
 ### Data model (draft)
 
+The pilot schema connects accounts, pacts, and peer reviews to proof captured in Ante. [Ante pilot ERD](https://www.figma.com/board/TceMtGarpzna1GmCR537IE?node-id=1-160)
+
 | Table | Purpose |
 |---|---|
 | `users` | Accounts |
 | `pacts` | Pact settings: length, cutoff, timezone, penalty, payout mode |
 | `pact_members` | Who's in which pact |
 | `rules` | Rule definitions stored as JSON (metric, threshold, period, filters) |
-| `proofs` | Retained submission history: type, S3 keys, text, server `submitted_at`, `pact_day`, status, problem number |
+| `proofs` | Check-in title, optional explanation, exactly one of `image_key` or `video_key`, `media_content_type`, and server `submitted_at` |
 | `ai_analyses` | Raw + parsed AI output, verdict, flags, embedding |
 | `reviews` | Approve/reject decisions with reasons |
 | `day_results` | Final pass/fail per player per day after review resolution; no final result required at cutoff |
 | `ledger_entries` | Penalties owed |
 | `settlements` | Payments between players and their confirmation status |
 
-**Proof states:** `uploaded → analyzing → pending_review → approved | rejected` (with `ai_flagged` stored as a separate field on the proof)
+New proofs enter `pending_review`. When AI analysis is enabled, they pass through `analyzing` first. A peer review resolves the proof as `approved` or `rejected`.
 
 ---
 
 ## Roadmap
 
-1. **Foundation:** auth, pact creation and invites, proof upload, AI analysis
+1. **Foundation** covers auth, pact creation and invites, and in-app photo and time-lapse proof capture.
 2. **Accountability loop:** submission history, peer review, review windows, daily evaluation after review resolution, streaks
 3. **Stakes:** ledger, settle-up with payment links, payment confirmation, notifications, duplicate detection
 4. **Beyond the MVP:**
@@ -223,5 +217,6 @@ Scheduled jobs:
 
 - **Players who don't review:** if not enough players vote before the review window closes, does the AI verdict stand, or does the proof stay pending?
 - **Approval threshold:** a majority of the other players, or a fixed number?
-- **Review window length:** how long can pending submissions be reviewed after upload? The daily cutoff only closes submissions.
+- **Review window length** determines how long pending submissions can be reviewed after submission. The daily cutoff closes submissions.
+- **Capture limits** include supported formats, recording length, time-lapse speed, and retention.
 - **Unpaid debts:** what happens when someone doesn't pay, beyond being blocked from joining new pacts until they settle?

@@ -18,18 +18,19 @@ The README is the confirmed product intent. Its roadmap describes planned capabi
 
 ## Positioning
 
-The central mechanism is a friend-group pact supported by submitted evidence and human review. Players upload their own work without linking a LeetCode account. Planned AI analysis helps friends understand and review that work; peers make the final decision.
+The central mechanism is a friend-group pact supported by proof captured in Ante and reviewed by friends. LeetCode is an example habit. Planned AI analysis helps friends understand the work, and peers make the final decision.
 
 The planned honor-system ledger records agreed missed-day penalties. Ante does not hold, pool, or transfer money; friends settle directly with each other.
 
 ## Operating Context
 
 - A **pact** is one group commitment with members, a habit rule, a duration, a daily cutoff and timezone, and an agreed penalty.
-- The initial rule is count-based: complete a specified number of distinct LeetCode problems each day. Each problem counts once per player per pact.
-- Proof can be a photo of handwritten notes, a screenshot or photo of a solution, or a written explanation. Mobile-friendly submission matters because uploads are expected to include phone photos.
+- The initial rule is count-based. A pact can set a daily target for approved check-ins, such as one coding practice session.
+- Every new proof requires one capture made inside Ante's submission flow. Members can take a photo of handwritten code or a screen displaying their work, or record a time-lapse of themselves working.
+- Members can preview a capture, retake it, and choose when to submit. Other pact members can view the photo or play the video from the proof detail screen.
 - Players submit proof, review friends' work, and revisit submission history. Rejections need a reason; players cannot approve their own proofs.
 - The submission cutoff closes a day's submissions. AI analysis and peer review may finish later. Pending review alone must not make an on-time submission fail.
-- Intended daily evaluation uses distinct approved problems submitted on time, after reviews are resolved. The server records submission times.
+- Intended daily evaluation counts approved proofs submitted on time. The server records submission times and uses them to assign each proof to its pact day.
 
 ## Capabilities and Constraints
 
@@ -39,7 +40,7 @@ The Next.js app supports accounts, pact creation, invitations and a members-only
 
 ### Planned MVP
 
-AI analysis, configurable approval thresholds, review windows, finalized daily results, streaks and notifications remain planned.
+In-app photo and time-lapse capture, AI analysis, configurable approval thresholds, review windows, finalized daily results, streaks and notifications are planned.
 
 ### Scope boundaries
 
@@ -51,6 +52,7 @@ The MVP excludes solo or public pacts, LeetCode account integration, and time-ba
 - How many peer approvals a proof needs.
 - How long the review window lasts after submission.
 - What happens when too few players review or reviews remain unresolved.
+- Time-lapse speed and capture duration, supported media formats and sizes, and how long captures are kept.
 - How unpaid obligations are handled.
 
 ## Brand Commitments

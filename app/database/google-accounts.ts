@@ -28,18 +28,18 @@ function findOrLinkAccount(
     const userId = Number(google.user_id);
     return linkUserId === null || linkUserId === userId
       ? { userId }
-      : { error: "This Google account is already linked to another Locked In account." };
+      : { error: "This Google account is already linked to another Ante account." };
   }
 
   const existing = sql.prepare("SELECT id FROM users WHERE email=?").get(email);
   if (linkUserId !== null) {
     if (existing?.id !== linkUserId)
-      return { error: "Choose the Google account that uses your Locked In email address." };
+      return { error: "Choose the Google account that uses your Ante email address." };
     const linked = sql.prepare("INSERT INTO google_accounts VALUES(?,?) ON CONFLICT(user_id) DO NOTHING")
       .run(subject, linkUserId);
     return linked.changes
       ? { userId: linkUserId }
-      : { error: "Your Locked In account already has a Google account linked." };
+      : { error: "Your Ante account already has a Google account linked." };
   }
 
   if (existing) return { error: "Sign in with your password first, then choose Link Google account." };

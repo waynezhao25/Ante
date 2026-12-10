@@ -56,10 +56,10 @@ export default async function Home({searchParams}:{searchParams:Promise<Record<s
           <h2>Practice for your next coding interview.</h2>
           <p>An example pact with a friend: solve one LeetCode problem a day for four weeks.</p>
         </figcaption>
-        <div className="practice-comparison" role="img" aria-label="Example practice over four weeks: 3 days before Locked In and 26 days after Locked In.">
+        <div className="practice-comparison" role="img" aria-label="Example practice over four weeks: 3 days before Ante and 26 days after Ante.">
           <div className="practice-phase" aria-hidden="true">
-            <strong className="phase-before">Before Locked In</strong>
-            <strong className="phase-after">After Locked In</strong>
+            <strong className="phase-before">Before Ante</strong>
+            <strong className="phase-after">After Ante</strong>
           </div>
           <div className="practice-calendar" aria-hidden="true">
             {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(day => <span key={day}>{day}</span>)}

@@ -6,7 +6,7 @@ export function migrate(sql: DatabaseSync) {
   sql.exec("BEGIN IMMEDIATE");
   try {
     const version = Number(sql.prepare("PRAGMA user_version").get()?.user_version);
-    if (version > 2) throw new Error("Database requires a newer version of Locked In.");
+    if (version > 2) throw new Error("Database requires a newer version of Ante.");
     if (version === 0) sql.exec(`
     CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, hash TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id), expires INTEGER NOT NULL);

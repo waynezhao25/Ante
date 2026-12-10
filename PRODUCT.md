@@ -1,4 +1,4 @@
-# Locked In Product Context
+# Ante Product Context
 
 <!-- impeccable:product-schema 1 -->
 
@@ -12,7 +12,7 @@ The primary audience is the younger generation: friends who want to build consis
 
 ## Product Purpose
 
-Locked In helps friends follow through on daily coding practice through shared commitments, visible proof of work, and peer review. Success means completing the agreed daily practice and making each person's progress and unresolved reviews clear to the group.
+Ante helps friends follow through on daily coding practice through shared commitments, visible proof of work, and peer review. Success means completing the agreed daily practice and making each person's progress and unresolved reviews clear to the group.
 
 The README is the confirmed product intent. Its roadmap describes planned capabilities; the current implementation uses server-side SQLite.
 
@@ -20,7 +20,7 @@ The README is the confirmed product intent. Its roadmap describes planned capabi
 
 The central mechanism is a friend-group pact supported by submitted evidence and human review. Players upload their own work without linking a LeetCode account. Planned AI analysis helps friends understand and review that work; peers make the final decision.
 
-The planned honor-system ledger records agreed missed-day penalties. Locked In does not hold, pool, or transfer money; friends settle directly with each other.
+The planned honor-system ledger records agreed missed-day penalties. Ante does not hold, pool, or transfer money; friends settle directly with each other.
 
 ## Operating Context
 
@@ -55,7 +55,7 @@ The MVP excludes solo or public pacts, LeetCode account integration, and time-ba
 
 ## Brand Commitments
 
-The product name is **Locked In**. Interface copy names habits, actions, and progress directly. The audience direction is younger users; it does not establish a specific visual style or require slang.
+The product name is **Ante**. Interface copy names habits, actions, and progress directly. The audience direction is younger users; it does not establish a specific visual style or require slang. The app mark pairs four rising near-black circles with a blaze-orange square. The UI uses these colors for the brand and primary actions.
 
 ## Evidence on Hand
 

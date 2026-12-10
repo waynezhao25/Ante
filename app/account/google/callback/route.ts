@@ -20,7 +20,7 @@ export async function GET(request: Request) {
 
   const jar = await cookies();
   const cookie = jar.get(settings.cookie)?.value;
-  const expired = "Google sign-in expired. Start again from Locked In.";
+  const expired = "Google sign-in expired. Start again from Ante.";
   if (!cookie) return finish(expired);
 
   let attempt: GoogleAttempt;

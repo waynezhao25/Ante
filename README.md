@@ -1,10 +1,10 @@
-# Locked In
+# Ante
 
 **A web app that holds friend groups accountable for good habits: show proof every day, or pay up.**
 
-> In Locked In, a **pact** is one group commitment: a set of friends, a habit rule, a length, and a penalty.
+> In Ante, a **pact** is one group commitment: a set of friends, a habit rule, a length, and a penalty.
 
-Locked In lets a group of friends commit to a daily habit, submit proof each day, and have that proof checked by an AI assistant and approved by the rest of the group. Anyone who misses a day owes the agreed penalty. The app never holds money. It keeps score, and friends pay each other directly.
+Ante lets a group of friends commit to a daily habit, submit proof each day, and have that proof checked by an AI assistant and approved by the rest of the group. Anyone who misses a day owes the agreed penalty. The app never holds money. It keeps score, and friends pay each other directly.
 
 My pacts starts with LeetCode. Add a habit and set its daily check-in target to track it alongside LeetCode.
 
@@ -41,7 +41,7 @@ The server opens `.lockedin/accounts.db` on first database access. The migration
 
 Most people already know which habits they want to build. What's hard is sticking with them. Streak apps are easy to ignore because missing a day costs nothing and nobody notices.
 
-Locked In adds two kinds of pressure:
+Ante adds two kinds of pressure:
 
 1. **Social accountability.** Your friends see your proof every day, or see that it's missing.
 2. **Something at stake.** Before the pact starts, everyone agrees on a penalty, such as $5 per missed day. Owing your friends money in front of the whole group is a strong motivator.
@@ -64,15 +64,15 @@ This project started with a group of friends who wanted to keep each other consi
 3. **AI analysis.** An AI assistant reads the proof, works out which problem it's for, checks whether the work actually solves that problem, and logs it with a short summary and a verdict.
 4. **Peer approval.** The other players in the pact review the proof, with the AI summary next to it, and approve or reject it.
 5. **Submission deadline and later results.** The daily cutoff determines which submissions belong to that day; it does not require a pass/fail result. Submission history remains available for later review. Once reviews are resolved under the pact's review policy, the day is evaluated based on distinct approved problems submitted on time.
-6. **Settle up.** When the pact ends, Locked In calculates who owes whom and generates payment links (e.g. Venmo). Recipients confirm when they've been paid.
+6. **Settle up.** When the pact ends, Ante calculates who owes whom and generates payment links (e.g. Venmo). Recipients confirm when they've been paid.
 
 ---
 
 ## Core principles
 
-- **Friends only.** Locked In relies on trust between people who know each other. There are no public or stranger pacts, because strangers have no reason to pay up.
-- **No real betting.** Locked In does not hold, pool, or transfer money. Stakes work on the honor system and are settled directly between friends.
-- **No account linking.** Locked In does not connect to LeetCode or any other platform. Players prove their work by uploading it.
+- **Friends only.** Ante relies on trust between people who know each other. There are no public or stranger pacts, because strangers have no reason to pay up.
+- **No real betting.** Ante does not hold, pool, or transfer money. Stakes work on the honor system and are settled directly between friends.
+- **No account linking.** Ante does not connect to LeetCode or any other platform. Players prove their work by uploading it.
 - **AI assists, humans decide.** The AI summarizes and flags proofs so they're quick to review. Other players make the final call.
 
 ---
@@ -81,7 +81,7 @@ This project started with a group of friends who wanted to keep each other consi
 
 ### AI assistant
 
-Locked In calls a hosted, vision-capable LLM API. We don't train a model. For each proof, the API returns structured JSON:
+Ante calls a hosted, vision-capable LLM API. We don't train a model. For each proof, the API returns structured JSON:
 
 ```json
 {

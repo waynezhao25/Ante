@@ -1,10 +1,11 @@
+import Image from "next/image";
+import logo from "../icon.png";
+
 export default function Brand() {
   return (
-    <a className="brand" href="/" aria-label="Locked In home">
-      <span className="brand-mark" aria-hidden="true">
-        <i /><i /><i /><i />
-      </span>
-      locked<span className="brand-in">in</span><span className="brand-dot">.</span>
+    <a className="brand" href="/" aria-label="Ante home">
+      <Image className="brand-mark" src={logo} alt="" width={36} height={36} />
+      Ante
     </a>
   );
 }

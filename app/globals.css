@@ -1,25 +1,30 @@
 :root {
   color-scheme: light;
-  --paper: #f7f7f2;
-  --sheet: #fdfdf9;
-  --paper-inset: #efefe8;
-  --ink: #252d28;
-  --ink-secondary: #5e675f;
-  --ink-muted: #626c62;
-  --ink-faint: #a0a69b;
-  --pact-green: #32624a;
-  --pact-green-hover: #244e39;
-  --pact-wash: #e9efe4;
-  --pact-line: rgba(47, 75, 49, 0.14);
-  --rule: rgba(45, 53, 36, 0.12);
-  --rule-soft: rgba(45, 53, 36, 0.07);
+  --paper: #fbf7f3;
+  --sheet: #fffcf9;
+  --paper-inset: #f3ebe5;
+  --ink: #0a0a0a;
+  --ink-secondary: #62534b;
+  --ink-muted: #6e5d53;
+  --ink-faint: #9e887c;
+  --accent: #ff4000;
+  --accent-hover: #f63d00;
+  --accent-ink: #a32d0b;
+  --accent-wash: #fff0e7;
+  --accent-line: rgba(163, 45, 11, 0.18);
+  --practice-filled: #c7350d;
+  --practice-empty: #ead4c9;
+  --success-ink: #32624a;
+  --success-wash: #e9efe4;
+  --rule: rgba(64, 37, 24, 0.13);
+  --rule-soft: rgba(64, 37, 24, 0.08);
   --pending-ink: #85662f;
   --pending-wash: #f5eedf;
   --revision-ink: #a34b3d;
   --revision-wash: #f9ece5;
-  --control-bg: #f0f1ea;
-  --control-border: rgba(45, 53, 36, 0.19);
-  --control-focus: #32624a;
+  --control-bg: #f4ece6;
+  --control-border: rgba(64, 37, 24, 0.24);
+  --control-focus: var(--accent-ink);
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 16px;
@@ -41,6 +46,10 @@
 
 * {
   box-sizing: border-box;
+}
+::selection {
+  background: var(--accent);
+  color: var(--ink);
 }
 body {
   margin: 0;
@@ -124,7 +133,7 @@ small {
   transform: translateY(-200%);
   padding: 12px 20px;
   border-radius: var(--radius-sm);
-  background: var(--pact-green);
+  background: var(--accent-ink);
   color: var(--sheet);
 }
 .skip-link:focus {
@@ -152,26 +161,15 @@ small {
   display: flex;
   align-items: center;
   width: fit-content;
-  gap: 0;
+  gap: var(--space-3);
   margin: 0 var(--space-3) var(--space-12);
   font-size: 26px;
   font-weight: 700;
-  letter-spacing: -1.5px;
+  letter-spacing: -0.035em;
 }
 .brand-mark {
-  display: grid;
-  grid-template: repeat(2, 11px) / repeat(2, 11px);
-  gap: 3px;
-  color: var(--pact-green);
-  margin-right: var(--space-2);
-}
-.brand-mark i { background: currentColor; }
-.brand-mark i:last-child { background: transparent; border: 2px solid currentColor; }
-.brand-in {
-  font-weight: 500;
-}
-.brand-dot {
-  color: var(--pact-green);
+  display: block;
+  border-radius: var(--radius-sm);
 }
 .workspace-label {
   display: block;
@@ -204,8 +202,8 @@ small {
   background: var(--paper-inset);
 }
 .nav-item.active {
-  background: var(--pact-wash);
-  color: var(--pact-green);
+  background: var(--accent-wash);
+  color: var(--accent-ink);
   font-weight: 600;
 }
 .nav-count {
@@ -243,7 +241,7 @@ small {
   color: var(--ink-secondary);
 }
 .sidebar-note button:hover {
-  color: var(--pact-green);
+  color: var(--accent-ink);
 }
 .profile {
   display: flex;
@@ -265,7 +263,7 @@ small {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--pact-green);
+  background: var(--success-ink);
 }
 .avatar {
   display: inline-grid;
@@ -304,7 +302,7 @@ small {
   display: flex;
 }
 .avatar-stack .avatar {
-  border: 2px solid var(--pact-wash);
+  border: 2px solid var(--accent-wash);
 }
 .avatar-stack .avatar + .avatar {
   margin-left: -6px;
@@ -371,18 +369,18 @@ h1 {
   white-space: nowrap;
 }
 .button.primary {
-  background: var(--pact-green);
-  color: var(--sheet);
+  background: var(--accent);
+  color: var(--ink);
 }
 .button.primary:hover:not(:disabled) {
-  background: var(--pact-green-hover);
+  background: var(--accent-hover);
 }
 .button.secondary {
   background: var(--paper-inset);
   border: 1px solid var(--rule);
 }
 .button.secondary:hover {
-  background: var(--pact-wash);
+  background: var(--accent-wash);
 }
 .submissions-panel {
   min-width: 0;
@@ -515,7 +513,7 @@ h1 {
   font-weight: 500;
 }
 .difficulty.easy {
-  color: var(--pact-green);
+  color: var(--success-ink);
 }
 .difficulty.medium {
   color: var(--pending-ink);
@@ -554,8 +552,8 @@ h1 {
   background: var(--pending-wash);
 }
 .badge.approved {
-  color: var(--pact-green);
-  background: var(--pact-wash);
+  color: var(--success-ink);
+  background: var(--success-wash);
 }
 .badge.rejected {
   color: var(--revision-ink);
@@ -569,7 +567,7 @@ h1 {
   color: var(--ink-faint);
 }
 .proof-row:hover .row-arrow {
-  color: var(--pact-green);
+  color: var(--accent-ink);
 }
 .progress-marks {
   display: flex;
@@ -584,8 +582,8 @@ h1 {
   border-radius: 4px;
 }
 .progress-marks > .filled {
-  background: var(--pact-green);
-  border-color: var(--pact-green);
+  background: var(--accent-ink);
+  border-color: var(--accent-ink);
   color: var(--sheet);
 }
 input,
@@ -633,10 +631,10 @@ label + label,
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
   margin-bottom: var(--space-6);
-  border: 1px solid var(--pact-line);
+  border: 1px solid var(--rule);
   border-radius: var(--radius-sm);
-  background: var(--pact-wash);
-  color: var(--pact-green);
+  background: var(--success-wash);
+  color: var(--success-ink);
   font-size: 12px;
 }
 .notice > span {
@@ -690,7 +688,7 @@ dialog[open] {
   animation: dialog-enter 180ms var(--ease-out);
 }
 dialog::backdrop {
-  background: rgba(26, 33, 27, 0.42);
+  background: rgba(21, 13, 10, 0.42);
 }
 .modal-heading {
   display: flex;
@@ -727,7 +725,7 @@ dialog::backdrop {
   text-align: center;
 }
 .upload-box:hover {
-  background: var(--pact-wash);
+  background: var(--accent-wash);
 }
 .upload-box:focus-within {
   outline: 2px solid var(--control-focus);
@@ -822,8 +820,8 @@ dialog::backdrop {
 .analysis-box {
   padding: var(--space-4);
   margin: var(--space-6) 0;
-  background: var(--pact-wash);
-  border: 1px solid var(--pact-line);
+  background: var(--accent-wash);
+  border: 1px solid var(--accent-line);
   border-radius: var(--radius-md);
 }
 .analysis-box h3 {
@@ -832,7 +830,7 @@ dialog::backdrop {
   gap: var(--space-2);
   font-size: 12px;
   font-weight: 600;
-  color: var(--pact-green);
+  color: var(--accent-ink);
 }
 .analysis-box p,
 .review-note p {
@@ -844,7 +842,7 @@ dialog::backdrop {
 .review-note {
   margin: var(--space-5) 0;
   padding: var(--space-4);
-  border-left: 2px solid var(--pact-green);
+  border-left: 2px solid var(--accent-ink);
   background: var(--paper);
   font-size: 12px;
 }
@@ -1150,7 +1148,7 @@ dialog::backdrop {
   transform: skewX(-15deg);
   background: var(--control-border);
 }
-.tally i[data-filled="true"] { background: var(--pact-green); }
+.tally i[data-filled="true"] { background: var(--accent-ink); }
 .pact-cutoff { margin-top: var(--space-4); color: var(--ink-muted); font-size: 12px; }
 
 .account-shell { max-width: 700px; padding: var(--space-6); }
@@ -1160,7 +1158,6 @@ dialog::backdrop {
 .account-shell > p, .account-shell > form, .account-shell > .account-actions { margin: var(--space-5) 0; }
 .account-shell > form { display: grid; gap: var(--space-4); max-width: 420px; }
 .account-shell small { display: block; overflow-wrap: anywhere; }
-
 .google-signin-button {
   justify-self: start;
   min-height: 44px;
@@ -1194,15 +1191,16 @@ dialog::backdrop {
 .onboarding-demo {
   display: inline-block;
   margin-top: 18px;
-  color: var(--pact-green);
+  color: var(--accent-ink);
   text-decoration: underline;
   text-underline-offset: 4px;
 }
 .practice-diagram {
   margin: 0;
   padding: clamp(20px, 3.5vw, 44px);
+  border: 1px solid var(--accent-line);
   border-radius: var(--radius-lg);
-  background: var(--pact-wash);
+  background: var(--accent-wash);
 }
 .practice-diagram h2 { font: 500 clamp(28px, 3vw, 38px)/1.1 var(--font-editorial); }
 .practice-diagram p { margin-top: 10px; color: var(--ink-secondary); }
@@ -1224,9 +1222,9 @@ dialog::backdrop {
 .practice-calendar i, .practice-legend i {
   aspect-ratio: 1;
   border-radius: 4px;
-  background: #cdd7c8;
+  background: var(--practice-empty);
 }
-.practice-calendar i:not([data-practice="missed"]), .practice-legend i[data-solved="true"] { background: var(--pact-green); }
+.practice-calendar i:not([data-practice="missed"]), .practice-legend i[data-solved="true"] { background: var(--practice-filled); }
 .practice-summary { font-size: 13px; }
 @media (prefers-reduced-motion: no-preference) {
   .practice-comparison { --cycle: 20s; }
@@ -1246,15 +1244,15 @@ dialog::backdrop {
   20% { opacity: 1; }
 }
 @keyframes practice-day {
-  0%, 20%, 70%, 100% { background-color: #cdd7c8; }
-  25%, 65% { background-color: var(--pact-green); }
+  0%, 20%, 70%, 100% { background-color: var(--practice-empty); }
+  25%, 65% { background-color: var(--practice-filled); }
 }
 .practice-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 16px;
   padding-top: 14px;
-  border-top: 1px solid var(--pact-line);
+  border-top: 1px solid var(--accent-line);
   font-size: 12px;
   color: var(--ink-secondary);
 }

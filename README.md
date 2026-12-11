@@ -45,6 +45,8 @@ Fill in the Google client ID and secret in `.env.local`, then restart the app. F
 
 ### Current workspace
 
+In **My pacts**, select **My profile** or your avatar to set a unique username, add a bio, and upload a profile photo. People who share a pact can open each other’s profiles from the member list. Profiles are optional for existing and new accounts.
+
 Open **My pacts**, then choose **Submit proof**. Take a photo, upload a photo, record a camera time-lapse, or record your screen on a supported desktop browser. Preview one attachment, add an optional note, and submit it for a pact member to review. One peer decision completes a review, and a revision requires feedback.
 
 The local pilot stores proof media in PostgreSQL and serves it only to members of the associated pact. It accepts JPEG, PNG, and WebP photos up to 5 MiB and WebM or MP4 captures up to 12 MiB. Existing text and image proofs remain in history. Camera and screen capture use browser permissions and require localhost or HTTPS. A camera time-lapse samples up to two minutes of work and plays back about eight times faster. Screen clips run for up to 30 seconds. Both recording modes are silent.
@@ -186,6 +188,7 @@ The pilot schema connects accounts, pacts, and peer reviews to proof captured in
 | Table | Purpose |
 |---|---|
 | `users` | Accounts |
+| `profiles` | Optional profile per account with a unique lowercase username, bio, and private photo |
 | `pacts` | Pact settings: length, cutoff, timezone, penalty, payout mode |
 | `pact_members` | Who's in which pact |
 | `rules` | Rule definitions stored as JSON (metric, threshold, period, filters) |
@@ -203,10 +206,11 @@ New proofs enter `pending_review`. When AI analysis is enabled, they pass throug
 
 ## Roadmap
 
-1. **Foundation** covers auth, pact creation and invites, photo uploads, and in-app photo, time-lapse, and desktop screen capture.
+1. **Foundation** covers auth, pact creation, invites, member profiles, photo uploads, and in-app photo, time-lapse, and desktop screen capture.
 2. **Accountability loop:** submission history, peer review, review windows, daily evaluation after review resolution, streaks
 3. **Stakes:** ledger, settle-up with payment links, payment confirmation, notifications, duplicate detection
-4. **Beyond the MVP:**
+4. **Productivity profiles.** Let members choose which proofs and time-lapses to post to their personal history. Add private and public visibility choices, with sharing off until the member opts in.
+5. **Beyond the MVP:**
    - AI follow-up questions when an explanation is thin
    - Solo pacts with a friend acting as referee
    - Time-based rules

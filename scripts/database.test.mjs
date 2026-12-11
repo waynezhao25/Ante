@@ -55,7 +55,7 @@ test("migrates PostgreSQL twice without reapplying the schema", { skip: !process
   await migratePostgres(client);
   await migratePostgres(client);
   assert.deepEqual((await client.query("SELECT name FROM ante_migrations ORDER BY name")).rows, [
-    { name: "001-initial.sql" }, { name: "002-proof-media.sql" },
+    { name: "001-initial.sql" }, { name: "002-proof-media.sql" }, { name: "003-profiles.sql" },
   ]);
 });
 

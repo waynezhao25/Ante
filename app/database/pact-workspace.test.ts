@@ -7,6 +7,7 @@ import { resolveGoogleAccount } from "./google-accounts";
 import { readPactWorkspace } from "./pact-workspace";
 import { readProofMedia, storeCapturedProof } from "./proof-media";
 import { db } from "./postgres";
+import { readMemberProfile, readOwnProfile, readProfilePhoto, upsertProfile } from "./profiles";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const skip = !testDatabaseUrl && "Set TEST_DATABASE_URL to run PostgreSQL integration tests.";
@@ -41,6 +42,7 @@ async function pilot(t: TestContext) {
     SELECT setval(pg_get_serial_sequence('users','id'), (SELECT max(id) FROM users));
   `);
   await sql.query(await readFile("app/database/migrations/002-proof-media.sql", "utf8"));
+  await sql.query(await readFile("app/database/migrations/003-profiles.sql", "utf8"));
   return { sql, connectionString: scoped.href };
 }
 
@@ -196,4 +198,31 @@ test("stores concurrent retries once and keeps all proof media scoped to pact me
   }, 6000), { code: "23514" });
   assert.equal((await sql.query("SELECT * FROM proofs")).rowCount, 3);
   assert.equal((await sql.query("SELECT * FROM proof_media")).rowCount, 3);
+});
+
+test("profile handles are unique and photo and bio visibility follow pact membership", { skip }, async (t) => {
+  const { sql } = await pilot(t);
+  assert.equal(await readOwnProfile(sql, 10), null);
+  const image = Buffer.from("ffd8ff", "hex");
+  const created = await upsertProfile(sql, 10, "daily_coder", "One problem a day.", { bytes: image, type: "image/jpeg" });
+  assert.ok(created?.photo);
+  assert.deepEqual(await readOwnProfile(sql, 10), created);
+  assert.deepEqual(await readMemberProfile(sql, "daily_coder", 2), created);
+  assert.equal(await readMemberProfile(sql, "daily_coder", 4), null);
+  assert.equal(await readProfilePhoto(sql, 10, 4), undefined);
+  assert.deepEqual(await readProfilePhoto(sql, 10, 2), { photo: image, photo_type: "image/jpeg" });
+  assert.equal(await upsertProfile(sql, 2, "daily_coder", "Other bio", "keep"), null);
+  assert.equal(await readOwnProfile(sql, 2), null);
+
+  const { pacts } = await readPactWorkspace(sql, 2, new Date());
+  assert.equal(pacts[0].checkIns[1].label, "@daily_coder");
+  assert.deepEqual(pacts[0].checkIns[1].profile, { username: "daily_coder", photo: created.photo });
+
+  const renamed = await upsertProfile(sql, 10, "daily_coding", "", "keep");
+  assert.equal(renamed?.photo, created.photo);
+  assert.equal(await readMemberProfile(sql, "daily_coder", 2), null);
+  assert.equal((await readMemberProfile(sql, "daily_coding", 2))?.bio, "");
+  const removed = await upsertProfile(sql, 10, "daily_coding", "", "remove");
+  assert.equal(removed?.photo, undefined);
+  assert.equal(await readProfilePhoto(sql, 10, 2), undefined);
 });

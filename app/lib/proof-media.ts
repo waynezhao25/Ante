@@ -1,6 +1,7 @@
+import { detectImageType, type ImageType } from "./images";
 import { PROOF_PHOTO_MAX_BYTES, PROOF_VIDEO_MAX_BYTES } from "./proofs";
 
-export type ProofContentType = "image/jpeg" | "image/png" | "image/webp" | "video/webm" | "video/mp4";
+export type ProofContentType = ImageType | "video/webm" | "video/mp4";
 
 export type ProofCapture = {
   submissionId: string;
@@ -10,8 +11,6 @@ export type ProofCapture = {
   contentType: ProofContentType;
 };
 
-const jpegMagic = Buffer.from("ffd8ff", "hex");
-const pngMagic = Buffer.from("89504e470d0a1a0a", "hex");
 const ebmlMagic = Buffer.from("1a45dfa3", "hex");
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
@@ -49,10 +48,8 @@ function isWebM(bytes: Buffer) {
 }
 
 function contentType(bytes: Buffer): ProofContentType | undefined {
-  if (bytes.subarray(0, 3).equals(jpegMagic)) return "image/jpeg";
-  if (bytes.subarray(0, 8).equals(pngMagic)) return "image/png";
-  if (bytes.toString("latin1", 0, 4) === "RIFF" && /^WEBP(?:VP8 |VP8L|VP8X)$/.test(bytes.toString("latin1", 8, 16)))
-    return "image/webp";
+  const image = detectImageType(bytes);
+  if (image) return image;
   if (isWebM(bytes)) return "video/webm";
   if (bytes.length >= 16 && bytes.toString("latin1", 4, 8) === "ftyp" &&
       bytes.readUInt32BE(0) >= 16 && bytes.readUInt32BE(0) <= bytes.length &&

@@ -1,7 +1,10 @@
+import type { ProfileIdentity } from "./profiles";
+
 export type Status = "pending" | "approved" | "rejected";
 export type MemberCheckIn = {
   memberId: string;
   label: string;
+  profile?: ProfileIdentity;
   mine: boolean;
   pending: number;
   approved: number;
@@ -12,6 +15,7 @@ export type Proof = {
   pactId: string;
   id: string;
   author: string;
+  authorProfile?: ProfileIdentity;
   mine: boolean;
   problem: string;
   number: string;

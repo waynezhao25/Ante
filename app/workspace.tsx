@@ -32,6 +32,7 @@ import {
   type View,
 } from "./lib/proofs";
 
+import type { ProfileIdentity } from "./lib/profiles";
 import { saveReview } from "./pacts/actions";
 
 const checkInStatuses: Status[] = ["pending", "approved", "rejected"];
@@ -45,10 +46,12 @@ export default function Workspace({
   pacts,
   proofs,
   checkInDay,
+  profile,
 }: {
   pacts: Pact[];
   proofs: Proof[];
   checkInDay: string;
+  profile?: ProfileIdentity | null;
 }) {
   const router = useRouter();
   const [pactId, setPactId] = useState("");
@@ -186,13 +189,13 @@ export default function Workspace({
               <CircleHelp size={16} /> How it works <ArrowUpRight size={14} />
             </button>
           </div>
-          <div className="profile">
-            <Avatar name="You" />
+          <a className="profile profile-shortcut" href="/profile">
+            <Avatar name={profile?.username ?? "You"} photo={profile?.photo} />
             <div>
-              <strong>You</strong>
-              <small>Personal workspace</small>
+              <strong>{profile ? `@${profile.username}` : "My profile"}</strong>
+              <small>{profile ? "Edit profile" : "Set up your profile"}</small>
             </div>
-          </div>
+          </a>
         </div>
       </aside>
 
@@ -207,7 +210,9 @@ export default function Workspace({
             >
               <CircleHelp size={18} />
             </button>
-            <Avatar name="You" small />
+            <a className="topbar-profile-link" href="/profile" aria-label="My profile">
+              <Avatar name={profile?.username ?? "You"} photo={profile?.photo} small />
+            </a>
           </div>
         </header>
         <main id="workspace-content" tabIndex={-1}>
@@ -260,7 +265,12 @@ export default function Workspace({
                           const statuses = checkInStatuses.filter((status) => member[status] > 0);
                           return (
                             <li key={member.memberId}>
-                              <strong>{member.label}</strong>
+                              {member.profile ? (
+                                <a className="profile-member-link" href={member.mine ? "/profile" : `/profiles/${member.profile.username}`}>
+                                  <Avatar name={member.profile.username} photo={member.profile.photo} small />
+                                  <strong>{member.label}</strong>
+                                </a>
+                              ) : <strong>{member.label}</strong>}
                               {statuses.length ? (
                                 <div className="pact-check-in-statuses">
                                   {statuses.map((status) => (
@@ -361,7 +371,7 @@ export default function Workspace({
                           </div>
                         </div>
                         <div className="proof-author">
-                          <Avatar name={proof.author} small />
+                          <Avatar name={proof.authorProfile?.username ?? proof.author} photo={proof.authorProfile?.photo} small />
                           <span>
                             <strong>
                               {proof.mine ? "You" : proof.author}
@@ -405,9 +415,13 @@ export default function Workspace({
             <StatusBadge status={currentProof.status} />
           </div>
           <div className="detail-author">
-            <Avatar name={currentProof.author} small />
+            <Avatar name={currentProof.authorProfile?.username ?? currentProof.author} photo={currentProof.authorProfile?.photo} small />
             <div>
-              <strong>{currentProof.author}</strong>
+              {currentProof.authorProfile ? (
+                <a className="profile-member-link" href={currentProof.mine ? "/profile" : `/profiles/${currentProof.authorProfile.username}`}>
+                  <strong>{currentProof.author}</strong>
+                </a>
+              ) : <strong>{currentProof.author}</strong>}
               <small>
                 Submitted {dateLabel(currentProof.submittedAt)} · Pacific
               </small>

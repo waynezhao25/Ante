@@ -6,16 +6,19 @@ import type { Status } from "../lib/proofs";
 
 export function Avatar({
   name,
+  photo,
   small = false,
 }: {
   name: string;
+  photo?: string;
   small?: boolean;
 }) {
   return (
     <span
       className={`avatar avatar-${name.toLowerCase()} ${small ? "small" : ""}`}
+      aria-hidden="true"
     >
-      {name.slice(0, 1)}
+      {photo ? <img src={photo} alt="" /> : name.replace(/^@/, "").slice(0, 1).toUpperCase()}
     </span>
   );
 }

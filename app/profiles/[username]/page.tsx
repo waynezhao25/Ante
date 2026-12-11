@@ -15,7 +15,7 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
   const sql = db();
   const [profile, posts] = await Promise.all([
     readMemberProfile(sql, username, user?.id ?? null),
-    readPublicPosts(sql, username),
+    readPublicPosts(sql, username, user?.id ?? null),
   ]);
   if (!profile) notFound();
 

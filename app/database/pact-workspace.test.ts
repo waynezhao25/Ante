@@ -258,6 +258,11 @@ test("profile posts separate public media from pact proof access and only author
   assert.deepEqual((await readPublicPosts(sql, "private_poster")).map(({ id, postedAt }) => [id, postedAt]), [
     ["1", "1970-01-01T00:00:01.000Z"],
   ]);
+  assert.equal((await readOwnPosts(sql, 10))[0].pactName, "Shared");
+  assert.equal((await readPublicPosts(sql, "private_poster", 2))[0].pactName, "Shared");
+  assert.equal((await readPublicPosts(sql, "private_poster", 10))[0].pactName, "Shared");
+  assert.equal((await readPublicPosts(sql, "private_poster", 4))[0].pactName, undefined);
+  assert.equal((await readPublicPosts(sql, "private_poster"))[0].pactName, undefined);
   assert.ok(await readMemberProfile(sql, "private_poster", null));
   assert.ok(await readProfilePhoto(sql, 10, null));
   assert.deepEqual(await readPostMedia(sql, 1, null), { bytes, content_type: "image/png" });

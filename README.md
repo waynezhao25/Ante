@@ -47,7 +47,7 @@ Fill in the Google client ID and secret in `.env.local`, then restart the app. F
 
 In **My pacts**, select your avatar to open your profile. Click your photo, the pencil by your username, or your bio to edit in place. People who share a pact can open each other’s profiles from the member list.
 
-To create a profile post, open one of your proofs in **Submission history** and select **Add to profile**. Each post starts **Private**, visible only to you. Select **Public** to let anyone with your profile link see the post and your profile. You can switch a post back to **Private** at any time. Pact members continue to use submission history for peer review.
+To create a profile post, open one of your proofs in **Submission history** and select **Add to profile**. Posts appear in a gallery. Open a tile to view the proof and its visibility options. Each post starts **Private**, visible only to you. Select **Public** to let anyone with your profile link see the post and your profile. You can switch a post back to **Private** at any time. Pact members continue to use submission history for peer review.
 
 Open **My pacts**, then choose **Submit proof**. Take a photo, upload a photo, record a camera time-lapse, or record your screen on a supported desktop browser. Preview one attachment, add an optional note, and submit it for a pact member to review. One peer decision completes a review, and a revision requires feedback.
 

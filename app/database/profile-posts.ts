@@ -5,6 +5,7 @@ import type { ProfilePost, PostVisibility } from "../lib/profiles";
 type PostRow = {
   id: number;
   title: string;
+  pact_name: string | null;
   explanation: string;
   posted_at: string;
   visibility: PostVisibility;
@@ -20,6 +21,7 @@ function toPost(row: PostRow): ProfilePost {
   return {
     id: String(row.id),
     title: row.title,
+    pactName: row.pact_name ?? undefined,
     text: row.explanation,
     postedAt: new Date(Number(row.posted_at)).toISOString(),
     visibility: row.visibility,
@@ -31,20 +33,24 @@ function toPost(row: PostRow): ProfilePost {
 
 export async function readOwnPosts(sql: Pool, userId: number) {
   const { rows } = await sql.query<PostRow>(`
-    SELECT ${postColumns} FROM proofs p JOIN profile_posts post ON post.proof_id=p.id
+    SELECT ${postColumns}, pact.activity AS pact_name
+    FROM proofs p JOIN profile_posts post ON post.proof_id=p.id
+    JOIN pacts pact ON pact.id=p.pact
     WHERE p.author=$1
     ORDER BY post.posted_at DESC, p.id DESC
   `, [userId]);
   return rows.map(toPost);
 }
 
-export async function readPublicPosts(sql: Pool, username: string) {
+export async function readPublicPosts(sql: Pool, username: string, viewerId: number | null = null) {
   const { rows } = await sql.query<PostRow>(`
-    SELECT ${postColumns}
+    SELECT ${postColumns}, pact.activity AS pact_name
     FROM profiles owner JOIN proofs p ON p.author=owner.user_id JOIN profile_posts post ON post.proof_id=p.id
+    LEFT JOIN members viewer ON viewer.pact=p.pact AND viewer.user_id=$2
+    LEFT JOIN pacts pact ON pact.id=p.pact AND (viewer.user_id IS NOT NULL OR p.author=$2)
     WHERE owner.username=$1 AND post.visibility='public'
     ORDER BY post.posted_at DESC, p.id DESC
-  `, [username]);
+  `, [username, viewerId]);
   return rows.map(toPost);
 }
 

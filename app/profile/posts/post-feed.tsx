@@ -19,6 +19,8 @@ function PostTile({ post, owner, open }: { post: ProfilePost; owner: boolean; op
   const preview = useRef<HTMLVideoElement>(null);
   const [nearViewport, setNearViewport] = useState(false);
   const isPrivate = owner && post.visibility === "private";
+  const description = post.text.trim();
+  const previewId = post.pactName || description ? `post-preview-${post.id}` : undefined;
 
   useEffect(() => {
     const video = preview.current;
@@ -34,7 +36,8 @@ function PostTile({ post, owner, open }: { post: ProfilePost; owner: boolean; op
 
   return (
     <button type="button" className={`profile-post-tile ${post.media?.kind ?? "note"}`}
-      aria-label={`Open ${post.title}${isPrivate ? ", private post" : ""}`} onClick={open}>
+      aria-label={`Open ${post.title}${isPrivate ? ", private post" : ""}`}
+      aria-describedby={previewId} onClick={open}>
       {post.media?.kind === "photo" ? (
         <img src={post.media.src} alt="" loading="lazy" />
       ) : post.media?.kind === "video" ? (
@@ -50,6 +53,12 @@ function PostTile({ post, owner, open }: { post: ProfilePost; owner: boolean; op
         <span className="profile-tile-note">
           <FileText size={16} aria-hidden="true" />
           <span>{post.title}</span>
+        </span>
+      )}
+      {previewId && (
+        <span className="profile-tile-preview" id={previewId}>
+          {post.pactName && <strong>{post.pactName}</strong>}
+          {description && <span>{description}</span>}
         </span>
       )}
       {isPrivate && <span className="profile-tile-icon profile-tile-lock" aria-hidden="true"><LockKeyhole size={13} /></span>}
@@ -86,7 +95,8 @@ export default function PostFeed({ posts, owner = false }: { posts: ProfilePost[
             </div>
             {owner && <PostVisibilityControl id={selected.id} initial={selected.visibility} />}
           </div>
-          {selected.text && <p className="profile-post-text">{selected.text}</p>}
+          {selected.pactName && <p className="profile-post-pact">{selected.pactName}</p>}
+          {selected.text.trim() && <p className="profile-post-text">{selected.text}</p>}
           {selected.media?.kind === "photo" && (
             <img className="profile-post-photo" src={selected.media.src} alt={`Photo for ${selected.title}`} />
           )}

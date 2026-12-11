@@ -13,6 +13,7 @@ export type PostVisibility = "private" | "public";
 export type ProfilePost = {
   id: string;
   title: string;
+  pactName?: string;
   text: string;
   postedAt: string;
   visibility: PostVisibility;

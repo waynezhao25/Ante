@@ -42,10 +42,12 @@ export function Modal({
   title,
   children,
   close,
+  dismissDisabled = false,
 }: {
   title: string;
   children: ReactNode;
   close: () => void;
+  dismissDisabled?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -61,9 +63,12 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      onCancel={close}
+      onCancel={(event) => {
+        if (dismissDisabled) event.preventDefault();
+        else close();
+      }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) close();
+        if (!dismissDisabled && event.target === event.currentTarget) close();
       }}
       aria-labelledby="modal-title"
     >
@@ -72,6 +77,7 @@ export function Modal({
         <button
           className="icon-button"
           aria-label="Close dialog"
+          disabled={dismissDisabled}
           onClick={close}
         >
           <X size={20} />

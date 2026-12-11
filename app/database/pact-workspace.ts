@@ -13,7 +13,9 @@ type WorkspaceRow = {
   difficulty: string;
   explanation: string;
   submitted_at: string;
+  has_legacy_image: boolean;
   has_image: boolean;
+  has_video: boolean;
   decision: Exclude<Status, "pending"> | null;
   note: string | null;
   reviewer: number | null;
@@ -24,7 +26,9 @@ export async function readPactWorkspace(sql: Pool, viewerId: number, now: Date) 
   const { rows } = await sql.query<WorkspaceRow>(`
     SELECT p.id AS pact_id, p.activity, p.frequency, m.user_id AS member_id,
       pr.id AS proof_id, pr.title, pr.problem_number, pr.difficulty, pr.explanation,
-      pr.submitted_at, pr.image IS NOT NULL AS has_image, r.decision, r.note, r.reviewer
+      pr.submitted_at, pr.image IS NOT NULL AS has_legacy_image,
+      pr.image_key IS NOT NULL AS has_image, pr.video_key IS NOT NULL AS has_video,
+      r.decision, r.note, r.reviewer
     FROM members viewer
     JOIN pacts p ON p.id=viewer.pact
     JOIN members m ON m.pact=p.id
@@ -62,7 +66,9 @@ export async function readPactWorkspace(sql: Pool, viewerId: number, now: Date) 
       problem: row.title, number: String(row.problem_number ?? ""),
       difficulty: row.difficulty, text: row.explanation,
       submittedAt: submitted.toISOString(), status,
-      image: row.has_image ? `/proofs/image?id=${row.proof_id}` : undefined,
+      image: row.has_image ? `/proofs/media?id=${row.proof_id}`
+        : row.has_legacy_image ? `/proofs/image?id=${row.proof_id}` : undefined,
+      video: row.has_video ? `/proofs/media?id=${row.proof_id}` : undefined,
       review: row.decision ? `Member ${row.reviewer}: ${row.note || row.decision}` : undefined,
     });
   }

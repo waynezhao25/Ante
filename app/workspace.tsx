@@ -1,8 +1,9 @@
 "use client";
 
 import Brand from "./components/brand";
+import ProofCapture from "./components/proof-capture";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowUpRight,
   CircleHelp,
@@ -13,7 +14,6 @@ import {
   LayoutDashboard,
   Plus,
   Search,
-  Upload,
   X,
 } from "lucide-react";
 
@@ -32,7 +32,7 @@ import {
   type View,
 } from "./lib/proofs";
 
-import { saveProof, saveReview } from "./pacts/actions";
+import { saveReview } from "./pacts/actions";
 
 const checkInStatuses: Status[] = ["pending", "approved", "rejected"];
 const checkInDateFormatter = new Intl.DateTimeFormat("en-US", {
@@ -62,12 +62,7 @@ export default function Workspace({
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [image, setImage] = useState<string | undefined>();
-  const [readingFile, setReadingFile] = useState(false);
-  const fileReader = useRef<FileReader | null>(null);
   const [observedDay, setObservedDay] = useState(checkInDay);
-
-  useEffect(() => () => fileReader.current?.abort(), []);
 
   useEffect(() => {
     let lastRefresh = -Infinity;
@@ -121,19 +116,14 @@ export default function Workspace({
     setFilter("all");
   }
   function closeModal() {
-    fileReader.current?.abort();
-    fileReader.current = null;
-    setReadingFile(false);
     setModal(null);
     setSelected(null);
     setError("");
     setReason("");
-    setImage(undefined);
   }
   function openSubmission(id: string) {
     setPactId(id);
     setError("");
-    setImage(undefined);
     setModal("submit");
   }
   async function persist(operation: () => Promise<string | null>, message: string) {
@@ -151,11 +141,6 @@ export default function Workspace({
     } finally {
       setSaving(false);
     }
-  }
-  function submitProof(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    void persist(() => saveProof(pactId, data), "Proof saved and ready for peer review.");
   }
   function reviewProof(status: "approved" | "rejected") {
     if (currentProof) void persist(() => saveReview(currentProof.id, status, reason), "Review saved.");
@@ -371,9 +356,7 @@ export default function Workspace({
                                 {pacts.find((p) => p.id === proof.pactId)?.name}{proof.difficulty && ` · ${proof.difficulty}`}
                               </span>
                               <span>·</span>
-                              {proof.image
-                                ? "Photo proof"
-                                : "Written explanation"}
+                              {proof.video ? "Video proof" : proof.image ? "Photo proof" : "Written explanation"}
                             </span>
                           </div>
                         </div>
@@ -407,134 +390,10 @@ export default function Workspace({
       </div>
 
       {modal === "submit" && activePact && (
-        <Modal title={`Submit proof · ${activePact.name}`} close={closeModal}>
-          <form onSubmit={submitProof}>
-            {/leetcode/i.test(activePact.name) && (
-            <div className="form-row">
-              <label>
-                Problem number
-                <input
-                  name="number"
-                  type="number"
-                  min="1"
-                  max="99999"
-                  required
-                  placeholder="e.g. 15"
-                />
-              </label>
-              <label>
-                Difficulty
-                <select name="difficulty">
-                  <option>Easy</option>
-                  <option>Medium</option>
-                  <option>Hard</option>
-                </select>
-              </label>
-            </div>)}
-            <label>
-              {/leetcode/i.test(activePact.name) ? "Problem name" : "Check-in title"}
-              <input
-                name="problem"
-                required
-                maxLength={120}
-                placeholder={/leetcode/i.test(activePact.name) ? "e.g. 3Sum" : undefined}
-              />
-            </label>
-            <label>
-              Your explanation
-              <textarea
-                name="explanation"
-                rows={5}
-                maxLength={5000}
-                placeholder="Describe what you did or attach a photo."
-              />
-            </label>
-            <label className="upload-box">
-              <Upload size={23} />
-              <strong>
-                {readingFile
-                  ? "Reading your image…"
-                  : image
-                    ? "Image attached — choose another"
-                    : "Add a screenshot or photo"}
-              </strong>
-              <span>JPEG, PNG or WebP · up to 1 MB </span>
-              <input
-                aria-label="Upload proof image"
-                name="image"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={(event) => {
-                  fileReader.current?.abort();
-                  fileReader.current = null;
-                  setReadingFile(false);
-                  const file = event.target.files?.[0];
-                  setError("");
-                  setImage(undefined);
-                  if (!file) return;
-                  if (
-                    file.size > 1024 * 1024 ||
-                    !["image/jpeg", "image/png", "image/webp"].includes(
-                      file.type,
-                    )
-                  ) {
-                    setError(
-                      "Choose a JPEG, PNG or WebP image smaller than 1 MB.",
-                    );
-                    event.target.value = "";
-                    return;
-                  }
-                  setReadingFile(true);
-                  const reader = new FileReader();
-                  fileReader.current = reader;
-                  reader.onload = () => {
-                    if (fileReader.current !== reader) return;
-                    setImage(String(reader.result));
-                    setReadingFile(false);
-                  };
-                  reader.onerror = () => {
-                    if (fileReader.current !== reader) return;
-                    setError("Could not read this image. Try another file.");
-                    setReadingFile(false);
-                  };
-                  reader.readAsDataURL(file);
-                }}
-              />
-            </label>
-            {image && (
-              <img
-                className="proof-image"
-                src={image}
-                alt="Your attached proof"
-              />
-            )}
-            <p className="form-note">
-              Members of this pact can see your proof in submission history.
-            </p>
-            {error && (
-              <p className="form-error" role="alert">
-                {error}
-              </p>
-            )}
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="button secondary"
-                onClick={closeModal}
-              >
-                Cancel
-              </button>
-              <button
-                className="button primary"
-                type="submit"
-                disabled={readingFile || saving}
-              >
-                <Plus size={17} />
-                Save proof
-              </button>
-            </div>
-          </form>
-        </Modal>
+        <ProofCapture pactId={activePact.id} pactName={activePact.name} close={closeModal} onSaved={() => {
+          closeModal();
+          setNotice("Proof saved and ready for peer review.");
+        }} />
       )}
 
       {currentProof && (
@@ -566,6 +425,16 @@ export default function Workspace({
               className="proof-image"
               src={currentProof.image}
               alt={`Proof for ${currentProof.problem}`}
+            />
+          )}
+          {currentProof.video && (
+            <video
+              className="proof-image"
+              src={currentProof.video}
+              controls
+              playsInline
+              preload="metadata"
+              aria-label={`Video proof for ${currentProof.problem}`}
             />
           )}
           {currentProof.review && (

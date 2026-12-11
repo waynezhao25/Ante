@@ -1,6 +1,6 @@
 # Ante Pre-Infrastructure Workflow
 
-**Goal.** Prove that two friends can create a private pact, capture proof inside Ante, and review each other’s work using the same database engine the hosted app will use.
+**Goal.** Prove that two friends can create a private pact, submit proof through Ante, and review each other’s work using the same database engine the hosted app will use.
 
 **Scope.** Prepare the existing Next.js app for a small invite-only pilot. Run the first complete workflow locally. The infrastructure phase takes the verified app and sets up hosting, a managed database, and any external services the pilot needs. The [product context](../../../PRODUCT.md) and [roadmap](../../../README.md#roadmap) describe the broader product.
 
@@ -47,12 +47,14 @@ The pilot flow is create a pact → invite a friend → submit proof → review 
 
 ## 5. Add in-app proof capture
 
-- [ ] Give members two proof actions in Ante. **Take photo** captures written work or a computer screen. **Record time-lapse** records the member while they work. Offer preview, retake, and submit controls.
-- [ ] Require a photo or video from the in-app capture flow to create a new proof. Replace the prototype's file picker and text-only submission with these capture actions. Keep existing submissions readable in history.
-- [ ] Store captures privately. Each new proof record references exactly one `image_key` or `video_key`, with its `media_content_type` and a server submission timestamp. Make retries of the same submission idempotent.
-- [ ] Render photos and playable video in the proof detail screen. Verify both capture paths on a phone and computer, including camera access denied, retake, retry, and media access by another pact member.
+- [x] Add **Take photo**, **Record time-lapse**, and supported desktop **Record screen** actions with a preview and retake flow. Keep photo uploads available through **Choose photo**.
+- [x] Require one photo or video for new proofs and accept an optional note. Preserve existing written and image submissions in history.
+- [x] Store proof media privately in PostgreSQL for the local pilot. Each new proof references exactly one `image_key` or `video_key`, with its `media_content_type` and a server submission timestamp. Make retries of the same submission idempotent.
+- [x] Verify the proof detail screen shows photos and plays videos, with attachment access limited to pact members. Cover phone and computer layouts, denied camera access, retakes, and concurrent retries.
 
-**Done when** friends can submit and review both media types end to end using in-app capture and a local media store.
+Browser checks used Chromium with a simulated camera and screen source at desktop and phone sizes. Native permissions and playback on physical phones remain to be verified.
+
+**Done when** friends can submit and review camera photos, uploaded photos, time-lapses, and supported screen recordings using local PostgreSQL.
 
 ## 6. Apply the pilot rules and replay the flow
 

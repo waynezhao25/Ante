@@ -45,9 +45,9 @@ Fill in the Google client ID and secret in `.env.local`, then restart the app. F
 
 ### Current workspace
 
-Open the workspace from My pacts to submit a written check-in or a JPEG, PNG, or WebP image (up to 1 MB). Pact members can browse their shared history and review each other’s submissions. One peer decision completes a review, and a revision requires feedback.
+Open **My pacts**, then choose **Submit proof**. Take a photo, upload a photo, record a camera time-lapse, or record your screen on a supported desktop browser. Preview one attachment, add an optional note, and submit it for a pact member to review. One peer decision completes a review, and a revision requires feedback.
 
-Accounts, sessions, pacts, memberships, submissions, image attachments, and peer reviews use PostgreSQL. The current workspace stores JPEG, PNG, and WebP images in the database. In-app capture and private media storage are planned in the workflow below.
+The local pilot stores proof media in PostgreSQL and serves it only to members of the associated pact. It accepts JPEG, PNG, and WebP photos up to 5 MiB and WebM or MP4 captures up to 12 MiB. Existing text and image proofs remain in history. Camera and screen capture use browser permissions and require localhost or HTTPS. A camera time-lapse samples up to two minutes of work and plays back about eight times faster. Screen clips run for up to 30 seconds. Both recording modes are silent.
 
 ---
 
@@ -71,7 +71,7 @@ This project started with a group of friends who wanted to keep each other consi
    - the **length** (e.g. 30 days)
    - the **daily cutoff** and timezone
    - the **penalty** (e.g. $5 per missed day) and **where it goes** (split among players who complete the pact, or into a group fund)
-2. **Capture proof in Ante.** Each new submission requires one capture made from the proof screen. Take a photo of handwritten code or a computer screen showing your work, such as a LeetCode solution, or record a time-lapse of yourself working. Preview the capture, retake it if needed, then submit it to your pact.
+2. **Submit proof in Ante.** Take a photo of handwritten code or a LeetCode solution, upload an existing photo, record a camera time-lapse while you work, or capture a short screen recording on a supported desktop browser. Preview the attachment and retake or replace it before sending it to your pact.
 3. **AI analysis.** An AI assistant summarizes the captured work and flags evidence that may need a closer look.
 4. **Peer approval.** The other players in the pact review the proof, with the AI summary next to it, and approve or reject it.
 5. **Submission deadline and later results.** The server records when proof was submitted and assigns it to a pact day. Reviews can finish after the cutoff. Once reviews are resolved, the day is evaluated using the number of approved proofs submitted on time.
@@ -83,7 +83,7 @@ This project started with a group of friends who wanted to keep each other consi
 
 - **Friends only.** Ante relies on trust between people who know each other. There are no public or stranger pacts, because strangers have no reason to pay up.
 - **No real betting.** Ante does not hold, pool, or transfer money. Stakes work on the honor system and are settled directly between friends.
-- **Proof captured in Ante.** Members use the camera from the proof screen to take a photo or record a time-lapse. This flow also works for LeetCode practice.
+- **Proof of work.** Members can take or upload a photo, record a camera time-lapse, or capture their screen. Pact members can revisit the attachment when reviewing a check-in.
 - **AI assists, humans decide.** The AI summarizes and flags proofs so they're quick to review. Other players make the final call.
 
 ---
@@ -130,7 +130,7 @@ The AI reads visible work from photos or video frames, summarizes the approach w
 - Mobile-friendly web app for camera capture and review
 - Friend-group pacts with invite links
 - Count-based rules using approved check-ins per day
-- One photo or time-lapse video captured inside Ante for each new proof
+- One photo or video for each new proof, with camera capture, photo upload, and supported desktop screen recording
 - AI analysis with structured output
 - Peer approve/reject with a review window
 - Persistent submission history for later review, daily pass/fail evaluation after review resolution, streaks, and a group feed
@@ -152,7 +152,7 @@ The AI reads visible work from photos or video frames, summarizes the approach w
 | Frontend + API | Next.js (App Router) + TypeScript |
 | Auth | Email and password, plus Google OpenID Connect |
 | Database | PostgreSQL with `pg` and versioned SQL migrations |
-| File storage | Private AWS S3 objects for photos and time-lapse videos |
+| File storage | Private PostgreSQL media for the local pilot, with private AWS S3 planned for hosting |
 | Background jobs | AWS SQS + Lambda (or Inngest) |
 | AI | Hosted vision LLM API with structured output, plus an embeddings API |
 | Validation | zod |
@@ -161,8 +161,8 @@ The AI reads visible work from photos or video frames, summarizes the approach w
 ### Proof pipeline
 
 ```
-Ante camera → photo or time-lapse preview → member submits capture
-Capture → private media storage → proof row created → peer review
+Camera, photo upload, or screen capture → preview → member submits proof
+Attachment and proof saved together in PostgreSQL → peer review
 When AI is enabled, proof creation enqueues analysis before peer review
 
 Worker:
@@ -190,6 +190,7 @@ The pilot schema connects accounts, pacts, and peer reviews to proof captured in
 | `pact_members` | Who's in which pact |
 | `rules` | Rule definitions stored as JSON (metric, threshold, period, filters) |
 | `proofs` | Check-in title, optional explanation, exactly one of `image_key` or `video_key`, `media_content_type`, and server `submitted_at` |
+| `proof_media` | Private photo and video bytes for the local PostgreSQL pilot |
 | `ai_analyses` | Raw + parsed AI output, verdict, flags, embedding |
 | `reviews` | Approve/reject decisions with reasons |
 | `day_results` | Final pass/fail per player per day after review resolution; no final result required at cutoff |
@@ -202,7 +203,7 @@ New proofs enter `pending_review`. When AI analysis is enabled, they pass throug
 
 ## Roadmap
 
-1. **Foundation** covers auth, pact creation and invites, and in-app photo and time-lapse proof capture.
+1. **Foundation** covers auth, pact creation and invites, photo uploads, and in-app photo, time-lapse, and desktop screen capture.
 2. **Accountability loop:** submission history, peer review, review windows, daily evaluation after review resolution, streaks
 3. **Stakes:** ledger, settle-up with payment links, payment confirmation, notifications, duplicate detection
 4. **Beyond the MVP:**

@@ -5,6 +5,7 @@ import { test, type TestContext } from "node:test";
 import { Pool } from "pg";
 import { resolveGoogleAccount } from "./google-accounts";
 import { readPactWorkspace } from "./pact-workspace";
+import { readProofMedia, storeCapturedProof } from "./proof-media";
 import { db } from "./postgres";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -39,6 +40,7 @@ async function pilot(t: TestContext) {
     INSERT INTO members VALUES (2,1), (10,1), (11,1), (4,2), (5,2), (10,3);
     SELECT setval(pg_get_serial_sequence('users','id'), (SELECT max(id) FROM users));
   `);
+  await sql.query(await readFile("app/database/migrations/002-proof-media.sql", "utf8"));
   return { sql, connectionString: scoped.href };
 }
 
@@ -154,4 +156,44 @@ test("concurrent Google callbacks converge without linking a password account im
   assert.deepEqual(links.find((result) => "error" in result), {
     error: "Your Ante account already has a Google account linked.",
   });
+});
+
+
+test("stores concurrent retries once and keeps all proof media scoped to pact members", { skip }, async (t) => {
+  const { sql } = await pilot(t);
+  const submissionId = randomUUID();
+  const capture = { submissionId, title: "", explanation: "", bytes: Buffer.from("capture"), contentType: "video/webm" } as const;
+  assert.deepEqual(await Promise.all([
+    storeCapturedProof(sql, 1, 10, capture, 1000),
+    storeCapturedProof(sql, 1, 10, capture, 2000),
+  ]), [true, true]);
+  assert.equal(await storeCapturedProof(sql, 1, 12, capture, 3000), false);
+
+  const { rows } = await sql.query(`
+    SELECT id, title, image_key, video_key, media_content_type FROM proofs
+  `);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].title, "Shared");
+  assert.equal(rows[0].image_key, null);
+  assert.ok(rows[0].video_key);
+  assert.equal(rows[0].media_content_type, "video/webm");
+  assert.equal((await sql.query("SELECT * FROM proof_media")).rowCount, 1);
+  const id = rows[0].id;
+  assert.deepEqual(await readProofMedia(sql, id, 2), { bytes: capture.bytes, content_type: "video/webm" });
+  assert.equal(await readProofMedia(sql, id, 12), undefined);
+  assert.equal((await readPactWorkspace(sql, 2, new Date(2000))).proofs[0].video, `/proofs/media?id=${id}`);
+
+  const photo = { ...capture, contentType: "image/png" } as const;
+  assert.equal(await storeCapturedProof(sql, 3, 10, photo, 4000), true);
+  assert.equal(await storeCapturedProof(sql, 1, 2, photo, 5000), true);
+  const workspace = await readPactWorkspace(sql, 10, new Date(5000));
+  assert.equal(workspace.proofs.length, 3);
+  assert.equal(workspace.proofs.filter((proof) => proof.image).length, 2);
+  assert.equal(workspace.proofs.filter((proof) => proof.video).length, 1);
+
+  await assert.rejects(storeCapturedProof(sql, 1, 10, {
+    ...capture, submissionId: randomUUID(), bytes: Buffer.alloc(0),
+  }, 6000), { code: "23514" });
+  assert.equal((await sql.query("SELECT * FROM proofs")).rowCount, 3);
+  assert.equal((await sql.query("SELECT * FROM proof_media")).rowCount, 3);
 });

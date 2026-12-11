@@ -54,7 +54,40 @@ test("migrates PostgreSQL twice without reapplying the schema", { skip: !process
   const client = await postgresFixture(t);
   await migratePostgres(client);
   await migratePostgres(client);
-  assert.deepEqual((await client.query("SELECT name FROM ante_migrations")).rows, [{ name: "001-initial.sql" }]);
+  assert.deepEqual((await client.query("SELECT name FROM ante_migrations ORDER BY name")).rows, [
+    { name: "001-initial.sql" }, { name: "002-proof-media.sql" },
+  ]);
+});
+
+test("upgrades the existing proof schema while preserving written work and legacy images", { skip: !process.env.TEST_DATABASE_URL }, async (t) => {
+  const client = await postgresFixture(t);
+  await client.query(await readFile("app/database/migrations/001-initial.sql", "utf8"));
+  await client.query(`
+    CREATE TABLE ante_migrations (name TEXT PRIMARY KEY);
+    INSERT INTO ante_migrations VALUES ('001-initial.sql');
+    INSERT INTO users (id, email, hash) VALUES (10, 'owner@example.test', '');
+    INSERT INTO pacts VALUES (11, 'Study', 30, 'Every day', '', '0012', 'invite', 0);
+    INSERT INTO members VALUES (10, 11);
+    INSERT INTO proofs (id, pact, author, title, problem_number, difficulty, explanation, image, image_type, submitted_at)
+    VALUES (20, 11, 10, 'Written proof', 2, 'Easy', 'Original explanation', NULL, NULL, 1000),
+           (21, 11, 10, 'Image proof', 3, 'Hard', '', decode('aabbcc', 'hex'), 'image/jpeg', 2000);
+  `);
+  await migratePostgres(client);
+  const { rows } = await client.query(`
+    SELECT title, problem_number, difficulty, explanation, image, image_type, submitted_at,
+      image_key, video_key, submission_id FROM proofs ORDER BY id
+  `);
+  assert.deepEqual(rows, [
+    {
+      title: "Written proof", problem_number: 2, difficulty: "Easy", explanation: "Original explanation",
+      image: null, image_type: null, submitted_at: "1000", image_key: null, video_key: null, submission_id: null,
+    },
+    {
+      title: "Image proof", problem_number: 3, difficulty: "Hard", explanation: "",
+      image: Buffer.from("aabbcc", "hex"), image_type: "image/jpeg", submitted_at: "2000",
+      image_key: null, video_key: null, submission_id: null,
+    },
+  ]);
 });
 
 for (const version of [0, 1, 2]) {

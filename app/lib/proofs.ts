@@ -20,9 +20,12 @@ export type Proof = {
   submittedAt: string;
   status: Status;
   image?: string;
+  video?: string;
   review?: string;
 };
 export type View = "overview" | "history" | "reviews";
+export const PROOF_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+export const PROOF_VIDEO_MAX_BYTES = 12 * 1024 * 1024;
 export const TIMEZONE = "America/Los_Angeles";
 const dayFormatter = new Intl.DateTimeFormat("en-CA", {
   timeZone: TIMEZONE,

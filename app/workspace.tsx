@@ -33,6 +33,7 @@ import {
 } from "./lib/proofs";
 
 import type { ProfileIdentity } from "./lib/profiles";
+import { postProof } from "./profile/posts/actions";
 import { saveReview } from "./pacts/actions";
 
 const checkInStatuses: Status[] = ["pending", "approved", "rejected"];
@@ -47,17 +48,19 @@ export default function Workspace({
   proofs,
   checkInDay,
   profile,
+  initialView = "overview",
 }: {
   pacts: Pact[];
   proofs: Proof[];
   checkInDay: string;
   profile?: ProfileIdentity | null;
+  initialView?: View;
 }) {
   const router = useRouter();
   const [pactId, setPactId] = useState("");
   const activePact = pacts.find(p => p.id === pactId);
   const [saving, setSaving] = useState(false);
-  const [view, setView] = useState<View>("overview");
+  const [view, setView] = useState<View>(initialView);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [modal, setModal] = useState<"submit" | "help" | null>(null);
@@ -407,7 +410,7 @@ export default function Workspace({
       )}
 
       {currentProof && (
-        <Modal title={currentProof.problem} close={closeModal}>
+        <Modal title={currentProof.problem} close={closeModal} dismissDisabled={saving}>
           <div className="detail-meta">
             <span>
               {pacts.find((p) => p.id === currentProof.pactId)?.name} {currentProof.number && `· #${currentProof.number} · ${currentProof.difficulty}`}
@@ -457,6 +460,21 @@ export default function Workspace({
               <p>{currentProof.review}</p>
             </div>
           )}
+          {currentProof.mine && (
+            <div className="modal-actions">
+              {currentProof.posted ? (
+                <a className="button secondary" href="/profile">View on profile</a>
+              ) : profile ? (
+                <button type="button" className="button secondary" disabled={saving}
+                  onClick={() => void persist(() => postProof(currentProof.id), "Added to your profile as a private post.")}>
+                  <Plus size={16} aria-hidden="true" /> Add to profile
+                </button>
+              ) : (
+                <a className="button secondary" href="/profile">Set up your profile</a>
+              )}
+            </div>
+          )}
+          {currentProof.mine && error && <p className="form-error" role="alert">{error}</p>}
           {!currentProof.mine &&
           currentProof.status === "pending" ? (
             <>

@@ -16,6 +16,7 @@ export type Proof = {
   id: string;
   author: string;
   authorProfile?: ProfileIdentity;
+  posted?: boolean;
   mine: boolean;
   problem: string;
   number: string;

@@ -19,6 +19,7 @@ type WorkspaceRow = {
   has_legacy_image: boolean;
   has_image: boolean;
   has_video: boolean;
+  posted: boolean;
   decision: Exclude<Status, "pending"> | null;
   note: string | null;
   reviewer: number | null;
@@ -33,12 +34,14 @@ export async function readPactWorkspace(sql: Pool, viewerId: number, now: Date) 
       pr.id AS proof_id, pr.title, pr.problem_number, pr.difficulty, pr.explanation,
       pr.submitted_at, pr.image IS NOT NULL AS has_legacy_image,
       pr.image_key IS NOT NULL AS has_image, pr.video_key IS NOT NULL AS has_video,
+      post.proof_id IS NOT NULL AS posted,
       r.decision, r.note, r.reviewer, reviewer_profile.username AS reviewer_username
     FROM members viewer
     JOIN pacts p ON p.id=viewer.pact
     JOIN members m ON m.pact=p.id
     LEFT JOIN profiles owner_profile ON owner_profile.user_id=m.user_id
     LEFT JOIN proofs pr ON pr.pact=p.id AND pr.author=m.user_id
+    LEFT JOIN profile_posts post ON post.proof_id=pr.id AND pr.author=viewer.user_id
     LEFT JOIN reviews r ON r.proof=pr.id
     LEFT JOIN members reviewer ON reviewer.pact=p.id AND reviewer.user_id=r.reviewer
     LEFT JOIN profiles reviewer_profile ON reviewer_profile.user_id=reviewer.user_id
@@ -77,6 +80,7 @@ export async function readPactWorkspace(sql: Pool, viewerId: number, now: Date) 
     proofs.push({
       id: String(row.proof_id), pactId, mine: checkIn.mine, author: checkIn.label,
       authorProfile: checkIn.profile,
+      posted: checkIn.mine ? row.posted : undefined,
       problem: row.title, number: String(row.problem_number ?? ""),
       difficulty: row.difficulty, text: row.explanation,
       submittedAt: submitted.toISOString(), status,

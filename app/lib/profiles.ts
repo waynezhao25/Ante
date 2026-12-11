@@ -8,3 +8,13 @@ export type Profile = ProfileIdentity & { bio: string };
 export function profilePhotoUrl(userId: number, version: string | null) {
   return version ? `/profile/photo?id=${userId}&v=${version}` : undefined;
 }
+
+export type PostVisibility = "private" | "public";
+export type ProfilePost = {
+  id: string;
+  title: string;
+  text: string;
+  postedAt: string;
+  visibility: PostVisibility;
+  media?: { src: string; kind: "photo" | "video" };
+};

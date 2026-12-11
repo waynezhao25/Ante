@@ -5,7 +5,7 @@ import { readPactWorkspace } from "../database/pact-workspace";
 import { readOwnProfile } from "../database/profiles";
 import Workspace from "../workspace";
 
-export default async function PactsPage() {
+export default async function PactsPage({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
   const user = await account();
   if (!user) redirect("/?mode=signin");
   const sql = db();
@@ -13,5 +13,7 @@ export default async function PactsPage() {
     readPactWorkspace(sql, user.id, new Date()),
     readOwnProfile(sql, user.id),
   ]);
-  return <Workspace {...workspace} profile={profile} />;
+  const { view } = await searchParams;
+  const initialView = view === "history" || view === "reviews" ? view : "overview";
+  return <Workspace {...workspace} profile={profile} initialView={initialView} />;
 }

@@ -7,7 +7,8 @@ import { resolveGoogleAccount } from "./google-accounts";
 import { readPactWorkspace } from "./pact-workspace";
 import { readProofMedia, storeCapturedProof } from "./proof-media";
 import { db } from "./postgres";
-import { readMemberProfile, readOwnProfile, readProfilePhoto, upsertProfile } from "./profiles";
+import { readMemberProfile, readOwnProfile, readProfilePhoto, updateProfileDetails, upsertProfile } from "./profiles";
+import { addProfilePost, readOwnPosts, readPostMedia, readPublicPosts, updatePostVisibility } from "./profile-posts";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const skip = !testDatabaseUrl && "Set TEST_DATABASE_URL to run PostgreSQL integration tests.";
@@ -43,6 +44,7 @@ async function pilot(t: TestContext) {
   `);
   await sql.query(await readFile("app/database/migrations/002-proof-media.sql", "utf8"));
   await sql.query(await readFile("app/database/migrations/003-profiles.sql", "utf8"));
+  await sql.query(await readFile("app/database/migrations/004-profile-posts.sql", "utf8"));
   return { sql, connectionString: scoped.href };
 }
 
@@ -225,4 +227,54 @@ test("profile handles are unique and photo and bio visibility follow pact member
   const removed = await upsertProfile(sql, 10, "daily_coding", "", "remove");
   assert.equal(removed?.photo, undefined);
   assert.equal(await readProfilePhoto(sql, 10, 2), undefined);
+});
+
+test("profile posts separate public media from pact proof access and only authors can publish", { skip }, async (t) => {
+  const { sql } = await pilot(t);
+  const bytes = Buffer.from("89504e470d0a1a0a", "hex");
+  await upsertProfile(sql, 10, "private_poster", "Daily work", { bytes, type: "image/png" });
+  await sql.query(`
+    INSERT INTO proofs (id,pact,author,title,explanation,image,image_type,submitted_at)
+    VALUES (1,1,10,'Published clip','A note',$1,'image/png',10),
+           (2,1,10,'Private draft','Private note',$1,'image/png',11)
+  `, [bytes]);
+
+  assert.equal(await addProfilePost(sql, 1, 2, 1000), false);
+  assert.equal(await updatePostVisibility(sql, 1, 10, "public"), false);
+  await Promise.all([
+    addProfilePost(sql, 1, 10, 1000),
+    addProfilePost(sql, 1, 10, 1000),
+    addProfilePost(sql, 2, 10, 2000),
+  ]);
+  assert.deepEqual((await readOwnPosts(sql, 10)).map((post) => post.visibility), ["private", "private"]);
+  assert.deepEqual(await readPublicPosts(sql, "private_poster"), []);
+  assert.equal(await readPostMedia(sql, 1, 2), undefined);
+  assert.deepEqual(await readPostMedia(sql, 1, 10), { bytes, content_type: "image/png" });
+  assert.equal(await readMemberProfile(sql, "private_poster", null), null);
+  assert.equal(await updatePostVisibility(sql, 1, 2, "public"), false);
+
+  assert.equal(await updatePostVisibility(sql, 1, 10, "public"), true);
+  await addProfilePost(sql, 1, 10, 3000);
+  assert.deepEqual((await readPublicPosts(sql, "private_poster")).map(({ id, postedAt }) => [id, postedAt]), [
+    ["1", "1970-01-01T00:00:01.000Z"],
+  ]);
+  assert.ok(await readMemberProfile(sql, "private_poster", null));
+  assert.ok(await readProfilePhoto(sql, 10, null));
+  assert.deepEqual(await readPostMedia(sql, 1, null), { bytes, content_type: "image/png" });
+  assert.equal(await readPostMedia(sql, 2, null), undefined);
+  assert.equal((await readPactWorkspace(sql, 2, new Date())).proofs[0].posted, undefined);
+  assert.equal((await readPactWorkspace(sql, 10, new Date())).proofs[0].posted, true);
+
+  assert.equal(await updatePostVisibility(sql, 1, 10, "private"), true);
+  assert.equal(await readPostMedia(sql, 1, null), undefined);
+  assert.equal(await readMemberProfile(sql, "private_poster", null), null);
+  assert.equal(await readProfilePhoto(sql, 10, null), undefined);
+  assert.ok(await readMemberProfile(sql, "private_poster", 2));
+
+  await Promise.all([
+    upsertProfile(sql, 10, "renamed_poster", "", "keep", true),
+    updateProfileDetails(sql, 10, "New bio", "keep"),
+    updateProfileDetails(sql, 10, null, "remove"),
+  ]);
+  assert.deepEqual(await readOwnProfile(sql, 10), { username:"renamed_poster", bio:"New bio", photo: undefined });
 });

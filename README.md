@@ -45,7 +45,9 @@ Fill in the Google client ID and secret in `.env.local`, then restart the app. F
 
 ### Current workspace
 
-In **My pacts**, select **My profile** or your avatar to set a unique username, add a bio, and upload a profile photo. People who share a pact can open each other’s profiles from the member list. Profiles are optional for existing and new accounts.
+In **My pacts**, select your avatar to open your profile. Click your photo, the pencil by your username, or your bio to edit in place. People who share a pact can open each other’s profiles from the member list.
+
+To create a profile post, open one of your proofs in **Submission history** and select **Add to profile**. Each post starts **Private**, visible only to you. Select **Public** to let anyone with your profile link see the post and your profile. You can switch a post back to **Private** at any time. Pact members continue to use submission history for peer review.
 
 Open **My pacts**, then choose **Submit proof**. Take a photo, upload a photo, record a camera time-lapse, or record your screen on a supported desktop browser. Preview one attachment, add an optional note, and submit it for a pact member to review. One peer decision completes a review, and a revision requires feedback.
 
@@ -188,7 +190,8 @@ The pilot schema connects accounts, pacts, and peer reviews to proof captured in
 | Table | Purpose |
 |---|---|
 | `users` | Accounts |
-| `profiles` | Optional profile per account with a unique lowercase username, bio, and private photo |
+| `profiles` | Optional profile per account with a unique lowercase username, bio, and photo |
+| `profile_posts` | Proofs the author chooses to add to their profile, with per-post visibility and posting time |
 | `pacts` | Pact settings: length, cutoff, timezone, penalty, payout mode |
 | `pact_members` | Who's in which pact |
 | `rules` | Rule definitions stored as JSON (metric, threshold, period, filters) |
@@ -209,7 +212,7 @@ New proofs enter `pending_review`. When AI analysis is enabled, they pass throug
 1. **Foundation** covers auth, pact creation, invites, member profiles, photo uploads, and in-app photo, time-lapse, and desktop screen capture.
 2. **Accountability loop:** submission history, peer review, review windows, daily evaluation after review resolution, streaks
 3. **Stakes:** ledger, settle-up with payment links, payment confirmation, notifications, duplicate detection
-4. **Productivity profiles.** Let members choose which proofs and time-lapses to post to their personal history. Add private and public visibility choices, with sharing off until the member opts in.
+4. **Productivity profiles.** Members choose which proofs and time-lapses to post, with private and public visibility per post.
 5. **Beyond the MVP:**
    - AI follow-up questions when an explanation is thin
    - Solo pacts with a friend acting as referee

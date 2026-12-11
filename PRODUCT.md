@@ -28,7 +28,7 @@ The planned honor-system ledger records agreed missed-day penalties. Ante does n
 - The initial rule is count-based. A pact can set a daily target for approved check-ins, such as one coding practice session.
 - Every new proof requires one photo or video. Members can take or upload a photo, record a camera time-lapse while they work, or record their screen on supported desktop browsers.
 - Members can preview, retake, or replace an attachment and choose when to submit. Pact members can view the photo or play the video from the proof detail screen.
-- Members can set a unique username, a short bio, and a profile photo. Profiles are visible to people who share a pact with the member.
+- Members can set a unique username, a short bio, and a profile photo. Pact members can open each other’s profiles. Publishing a post also makes the profile and its public posts available to visitors with the link.
 - Players submit proof, review friends' work, and revisit submission history. Rejections need a reason; players cannot approve their own proofs.
 - The submission cutoff closes a day's submissions. AI analysis and peer review may finish later. Pending review alone must not make an on-time submission fail.
 - Intended daily evaluation counts approved proofs submitted on time. The server records submission times and uses them to assign each proof to its pact day.
@@ -43,9 +43,9 @@ The Next.js app supports accounts, member profiles, pact creation, invitations a
 
 AI analysis, configurable approval thresholds, review windows, finalized daily results, streaks and notifications are planned.
 
-### Future productivity profiles
+### Productivity profiles
 
-Members can curate a personal history by choosing which proofs and time-lapses to post. The feature will offer private and public visibility, with pact proof sharing handled separately from posting to a profile.
+Members choose which of their proofs to publish on their profile. Posts start private and can be made public individually. Pact submission history continues to support proof review.
 
 ### Scope boundaries
 

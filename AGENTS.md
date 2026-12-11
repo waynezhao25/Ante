@@ -7,3 +7,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Git pushes
+
+When the user asks to push changes, make a separate commit for each feature. Keep a feature's code, tests, migrations, and documentation together in its commit. Push the feature commits to the repository only when the user asks.

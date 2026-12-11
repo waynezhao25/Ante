@@ -743,6 +743,13 @@ dialog::backdrop {
   color: var(--ink-muted);
 }
 .proof-camera[hidden] { display: none; }
+.proof-camera.mirrored { transform: scaleX(-1); }
+.proof-capture-actions.camera-options { margin-block: var(--space-3) var(--space-2); }
+.mirror-camera[aria-pressed="true"] {
+  background: var(--accent-wash);
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+}
 .proof-capture .proof-image { margin-top: 0; }
 .form-note {
   margin: var(--space-4) 0;

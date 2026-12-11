@@ -23,6 +23,28 @@ export function stopStream(stream: MediaStream) {
   for (const track of stream.getTracks()) track.stop();
 }
 
+export async function openCamera(choices: MediaTrackConstraints[], signal: AbortSignal): Promise<MediaStream> {
+  const [preferred, ...alternates] = choices;
+  signal.throwIfAborted();
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { width: { ideal: 1280 }, height: { ideal: 720 }, ...preferred },
+    });
+  } catch (failure) {
+    if (!alternates.length || !(failure instanceof DOMException) ||
+      !["NotFoundError", "OverconstrainedError", "NotReadableError"].includes(failure.name)) throw failure;
+    return openCamera(alternates, signal);
+  }
+}
+
+function drawCameraFrame(context: CanvasRenderingContext2D, video: HTMLVideoElement, mirrored: boolean) {
+  const { width, height } = context.canvas;
+  context.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? width : 0, 0);
+  context.drawImage(video, 0, 0, width, height);
+  context.resetTransform();
+}
+
 function captureCanvas(video: HTMLVideoElement, maxEdge: number) {
   if (!video.videoWidth || !video.videoHeight || video.readyState < 2)
     throw new Error("The camera is still getting ready. Try again in a moment.");
@@ -44,9 +66,9 @@ function jpeg(canvas: HTMLCanvasElement) {
   });
 }
 
-export async function takePhoto(video: HTMLVideoElement) {
+export async function takePhoto(video: HTMLVideoElement, mirrored: boolean) {
   const { canvas, context } = captureCanvas(video, 1600);
-  context.drawImage(video, 0, 0, canvas.width, canvas.height);
+  drawCameraFrame(context, video, mirrored);
   return new File([await jpeg(canvas)], "camera-proof.jpg", { type: "image/jpeg" });
 }
 
@@ -106,6 +128,7 @@ export function startVideo(stream: MediaStream, signal: AbortSignal) {
 
 export async function takeTimeLapse(
   video: HTMLVideoElement,
+  mirrored: boolean,
   signal: AbortSignal,
   stopSampling: AbortSignal,
   onProcessing: () => void,
@@ -114,7 +137,7 @@ export async function takeTimeLapse(
   const frames: Blob[] = [];
   const started = performance.now();
   while (!stopSampling.aborted && performance.now() - started < TIMELAPSE_SECONDS * 1000 && frames.length < TIMELAPSE_SECONDS) {
-    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    drawCameraFrame(context, video, mirrored);
     frames.push(await jpeg(canvas));
     await wait(1000, stopSampling);
   }

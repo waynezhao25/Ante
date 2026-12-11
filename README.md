@@ -51,7 +51,7 @@ To create a profile post, open one of your proofs in **Submission history** and 
 
 Open **My pacts**, then choose **Submit proof**. Take a photo, upload a photo, record a camera time-lapse, or record your screen on a supported desktop browser. Preview one attachment, add an optional note, and submit it for a pact member to review. One peer decision completes a review, and a revision requires feedback.
 
-The local pilot stores proof media in PostgreSQL and serves it only to members of the associated pact. It accepts JPEG, PNG, and WebP photos up to 5 MiB and WebM or MP4 captures up to 12 MiB. Existing text and image proofs remain in history. Camera and screen capture use browser permissions and require localhost or HTTPS. A camera time-lapse samples up to two minutes of work and plays back about eight times faster. Screen clips run for up to 30 seconds. Both recording modes are silent.
+The local pilot stores proof media in PostgreSQL and serves it only to members of the associated pact. It accepts JPEG, PNG, and WebP photos up to 5 MiB and WebM or MP4 captures up to 12 MiB. Existing text and image proofs remain in history. Camera and screen capture use browser permissions and require localhost or HTTPS. In the camera preview, **Switch camera** changes the lens when another camera is available, and **Mirror image** flips both the preview and the saved proof horizontally. A camera time-lapse samples up to two minutes of work and plays back about eight times faster. Screen clips run for up to 30 seconds. Both recording modes are silent.
 
 ---
 

@@ -1,15 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Camera, Images, Monitor, Plus, Timer } from "lucide-react";
+import { Camera, CaretsToAxisDashedVertical, Images, Monitor, Plus, SwitchCamera, Timer } from "lucide-react";
 import { PROOF_PHOTO_MAX_BYTES, PROOF_VIDEO_MAX_BYTES } from "../lib/proofs";
 import { saveProof } from "../pacts/actions";
 import { Modal } from "./workspace-ui";
 import {
-  recorderMimeType, SCREEN_SECONDS, startVideo, stopStream, submissionId, takePhoto, takeTimeLapse, TIMELAPSE_SECONDS,
+  openCamera, recorderMimeType, SCREEN_SECONDS, startVideo, stopStream, submissionId, takePhoto, takeTimeLapse, TIMELAPSE_SECONDS,
 } from "./proof-capture-media";
 
-type Mode = "photo" | "timelapse" | "screen";
+type CameraMode = "photo" | "timelapse";
+type Mode = CameraMode | "screen";
 type Phase = "choose" | "camera-permission" | "screen-permission" | "camera" | "timelapse" | "sampling" | "screen" | "processing";
 type Capture = { controller: AbortController; stream?: MediaStream; finish?: () => void };
 type Draft = { file: File; url: string; id: string; video: boolean; source: Mode | "gallery" };
@@ -27,9 +28,12 @@ export default function ProofCapture({ pactId, pactName, close, onSaved }: {
   const [previewReady, setPreviewReady] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [mirrored, setMirrored] = useState(false);
+  const [alternateCameras, setAlternateCameras] = useState<MediaTrackConstraints[]>([]);
   const camera = useRef<HTMLVideoElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
   const capture = useRef<Capture | null>(null);
+  const preferredCamera = useRef<Partial<Record<CameraMode, string>>>({});
   const previewUrl = useRef<string | null>(null);
   const mounted = useRef(false);
   const saveInFlight = useRef(false);
@@ -91,23 +95,25 @@ export default function ProofCapture({ pactId, pactName, close, onSaved }: {
     setError(failure instanceof DOMException ? fallback : failure instanceof Error ? failure.message : fallback);
   }
 
-  async function openCapture(mode: Mode) {
+  async function openCapture(mode: Mode, choices: MediaTrackConstraints[] = []) {
     if (capture.current) return;
     const session: Capture = { controller: new AbortController() };
     const { signal } = session.controller;
     capture.current = session;
     setError("");
     setPhase(mode === "screen" ? "screen-permission" : "camera-permission");
+    setAlternateCameras([]);
     try {
       const stream = mode === "screen"
         ? await navigator.mediaDevices.getDisplayMedia({
           audio: false,
           video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 15, max: 15 } },
         })
-        : await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: { facingMode: { ideal: mode === "timelapse" ? "user" : "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
-        });
+        : await openCamera([
+          ...choices,
+          ...(preferredCamera.current[mode] ? [{ deviceId: { exact: preferredCamera.current[mode] } }] : []),
+          { facingMode: { ideal: mode === "timelapse" ? "user" : "environment" } },
+        ], signal);
       if (signal.aborted) {
         stopStream(stream);
         return;
@@ -144,7 +150,26 @@ export default function ProofCapture({ pactId, pactName, close, onSaved }: {
         if (!preview) throw new Error("The camera preview couldn't open. Try choosing a photo.");
         preview.srcObject = stream;
         await preview.play();
-        if (!signal.aborted) setPhase(mode === "photo" ? "camera" : "timelapse");
+        if (signal.aborted) return;
+        setPhase(mode === "photo" ? "camera" : "timelapse");
+
+        const settings = track.getSettings();
+        preferredCamera.current[mode] = settings.deviceId;
+        void navigator.mediaDevices.enumerateDevices().then((devices) => {
+          if (signal.aborted) return;
+          const cameras = devices.filter((device) => device.kind === "videoinput" && device.deviceId);
+          const currentId = settings.deviceId ?? cameras.find((device) => device.label === track.label)?.deviceId;
+          preferredCamera.current[mode] = currentId;
+          const currentIndex = cameras.findIndex((device) => device.deviceId === currentId);
+          if (cameras.length < 2 || currentIndex < 0) return;
+          const nextDevice = cameras[(currentIndex + 1) % cameras.length];
+          const nextFacing = settings.facingMode === "user" ? "environment"
+            : settings.facingMode === "environment" ? "user" : undefined;
+          setAlternateCameras([
+            ...(nextFacing ? [{ facingMode: { exact: nextFacing } }] : []),
+            { deviceId: { exact: nextDevice.deviceId } },
+          ]);
+        }).catch(() => {});
       }
     } catch (failure) {
       captureFailed(session, failure, mode === "screen"
@@ -153,12 +178,20 @@ export default function ProofCapture({ pactId, pactName, close, onSaved }: {
     }
   }
 
+  function switchCamera() {
+    const session = capture.current;
+    if (!session || !alternateCameras.length || (phase !== "camera" && phase !== "timelapse")) return;
+    const mode = phase === "camera" ? "photo" : "timelapse";
+    finishCapture(session);
+    void openCapture(mode, alternateCameras);
+  }
+
   async function capturePhoto() {
     const session = capture.current;
     if (!session || !camera.current) return;
     setPhase("processing");
     try {
-      const file = await takePhoto(camera.current);
+      const file = await takePhoto(camera.current, mirrored);
       if (finishCapture(session)) showPreview(file, "photo");
     } catch (failure) {
       captureFailed(session, failure, "Couldn't capture the photo. Please try again.");
@@ -174,7 +207,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved }: {
     signal.addEventListener("abort", session.finish, { once: true });
     setPhase("sampling");
     try {
-      const file = await takeTimeLapse(camera.current, signal, stop.signal, () => {
+      const file = await takeTimeLapse(camera.current, mirrored, signal, stop.signal, () => {
         releaseCamera(session);
         setPhase("processing");
       });
@@ -236,7 +269,8 @@ export default function ProofCapture({ pactId, pactName, close, onSaved }: {
               else setError("Choose a JPEG, PNG or WebP photo.");
             }}
           />
-          <video ref={camera} className="proof-image proof-camera" muted playsInline hidden={!live} aria-label="Live camera preview" />
+          <video ref={camera} className={`proof-image proof-camera${mirrored ? " mirrored" : ""}`}
+          muted playsInline hidden={!live} aria-label="Live camera preview" />
           {draft ? (
             <>
               {draft.video ? (
@@ -270,6 +304,19 @@ export default function ProofCapture({ pactId, pactName, close, onSaved }: {
           ) : (
             <>
               {phaseNote && <p className="proof-capture-note" role="status">{phaseNote}</p>}
+              {(phase === "camera" || phase === "timelapse") && (
+                <div className="proof-capture-actions camera-options">
+                  {alternateCameras.length > 0 && (
+                    <button type="button" className="button secondary" onClick={switchCamera}>
+                      <SwitchCamera size={16} aria-hidden="true" /> Switch camera
+                    </button>
+                  )}
+                  <button type="button" className="button secondary mirror-camera" aria-pressed={mirrored}
+                    onClick={() => setMirrored((current) => !current)}>
+                    <CaretsToAxisDashedVertical size={16} aria-hidden="true" /> Mirror image
+                  </button>
+                </div>
+              )}
               <div className="proof-capture-actions">
                 <button type="button" className="button secondary" onClick={() => capture.current && finishCapture(capture.current)}>Cancel capture</button>
                 {phase === "camera" && <button type="button" className="button primary" onClick={() => void capturePhoto()}>Capture photo</button>}

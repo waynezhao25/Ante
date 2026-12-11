@@ -22,7 +22,7 @@ Before inviting users, run the pilot on one Next.js app with managed PostgreSQL 
 ## 4. Daily cutoff and review timing
 
 - Record submission time on the server and use the pact’s timezone to assign each proof to a pact day.
-- Decide which day applies when an upload starts before the cutoff and finishes after it.
+- Use the date when the server accepts the finalized proof. A submission accepted at or after local midnight belongs to the new date, even if the upload began earlier.
 - Keep an on-time proof assigned to its original pact day while review is pending, even if the peer reviews it the next day. [Pilot cutoff and review checks](superpowers/plans/2026-12-10-pre-infrastructure.md#6-apply-the-pilot-rules-and-replay-the-flow)
 
 ## 5. Database recovery, peak traffic, and cost

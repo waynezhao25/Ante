@@ -3,6 +3,7 @@ import { account } from "../account/store";
 import { db } from "../database/postgres";
 import { readPactWorkspace } from "../database/pact-workspace";
 import { readOwnProfile } from "../database/profiles";
+import { proofAnalysisEnabled } from "./proof-analysis";
 import Workspace from "../workspace";
 
 export default async function PactsPage({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
@@ -15,5 +16,5 @@ export default async function PactsPage({ searchParams }: { searchParams: Promis
   ]);
   const { view } = await searchParams;
   const initialView = view === "history" || view === "reviews" ? view : "overview";
-  return <Workspace {...workspace} profile={profile} initialView={initialView} />;
+  return <Workspace {...workspace} profile={profile} initialView={initialView} proofChecksEnabled={proofAnalysisEnabled()} />;
 }

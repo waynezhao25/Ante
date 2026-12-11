@@ -5,7 +5,8 @@ import { test, type TestContext } from "node:test";
 import { Pool } from "pg";
 import { resolveGoogleAccount } from "./google-accounts";
 import { readPactWorkspace } from "./pact-workspace";
-import { readProofMedia, storeCapturedProof } from "./proof-media";
+import { loadPendingProofAnalysis, readProofMedia, resolveProofAnalysis, storeCapturedProof } from "./proof-media";
+import { storeProofClarification, storeProofReview } from "./proof-reviews";
 import { db } from "./postgres";
 import { readMemberProfile, readOwnProfile, readProfilePhoto, updateProfileDetails, upsertProfile } from "./profiles";
 import { addProfilePost, readOwnPosts, readPostMedia, readPublicPosts, updatePostVisibility } from "./profile-posts";
@@ -45,6 +46,7 @@ async function pilot(t: TestContext) {
   await sql.query(await readFile("app/database/migrations/002-proof-media.sql", "utf8"));
   await sql.query(await readFile("app/database/migrations/003-profiles.sql", "utf8"));
   await sql.query(await readFile("app/database/migrations/004-profile-posts.sql", "utf8"));
+  await sql.query(await readFile("app/database/migrations/005-pact-rules.sql", "utf8"));
   return { sql, connectionString: scoped.href };
 }
 
@@ -61,7 +63,10 @@ test("returns scoped pacts with every member ordered by viewer then numeric ID",
   const now = new Date("2026-01-17T10:00:00.000Z");
   const workspace = await readPactWorkspace(sql, 10, now);
 
-  assert.deepEqual(workspace.pacts, [
+  assert.deepEqual(workspace.pacts.map(({ id, name, frequency, checkIns }) => ({
+    id, name, frequency, checkIns: checkIns.map(({ memberId, label, mine, pending, approved, rejected }) =>
+      ({ memberId, label, mine, pending, approved, rejected })),
+  })), [
     { id: "3", name: "Solo", frequency: "Every day", checkIns: [
       { memberId: "10", label: "You", mine: true, pending: 0, approved: 0, rejected: 0 },
     ] },
@@ -96,7 +101,8 @@ test("counts each status on the Pacific submission day across midnight and DST",
 
   const spring = await readPactWorkspace(sql, 10, new Date("2026-03-09T06:59:59.999Z"));
   assert.equal(spring.checkInDay, "2026-03-08");
-  assert.deepEqual(spring.pacts[1].checkIns, [
+  assert.deepEqual(spring.pacts[1].checkIns.map(({ memberId, label, mine, pending, approved, rejected }) =>
+    ({ memberId, label, mine, pending, approved, rejected })), [
     { memberId: "10", label: "You", mine: true, pending: 1, approved: 1, rejected: 0 },
     { memberId: "2", label: "Member 2", mine: false, pending: 0, approved: 0, rejected: 1 },
     { memberId: "11", label: "Member 11", mine: false, pending: 0, approved: 0, rejected: 0 },
@@ -167,11 +173,13 @@ test("stores concurrent retries once and keeps all proof media scoped to pact me
   const { sql } = await pilot(t);
   const submissionId = randomUUID();
   const capture = { submissionId, title: "", explanation: "", bytes: Buffer.from("capture"), contentType: "video/webm" } as const;
-  assert.deepEqual(await Promise.all([
+  const retries = await Promise.all([
     storeCapturedProof(sql, 1, 10, capture, 1000),
     storeCapturedProof(sql, 1, 10, capture, 2000),
-  ]), [true, true]);
-  assert.equal(await storeCapturedProof(sql, 1, 12, capture, 3000), false);
+  ]);
+  assert.ok(retries.every(({ member }) => member));
+  assert.equal(retries.filter(({ proofId }) => proofId !== null).length, 1);
+  assert.deepEqual(await storeCapturedProof(sql, 1, 12, capture, 3000), { member: false, proofId: null });
 
   const { rows } = await sql.query(`
     SELECT id, title, image_key, video_key, media_content_type FROM proofs
@@ -188,8 +196,8 @@ test("stores concurrent retries once and keeps all proof media scoped to pact me
   assert.equal((await readPactWorkspace(sql, 2, new Date(2000))).proofs[0].video, `/proofs/media?id=${id}`);
 
   const photo = { ...capture, contentType: "image/png" } as const;
-  assert.equal(await storeCapturedProof(sql, 3, 10, photo, 4000), true);
-  assert.equal(await storeCapturedProof(sql, 1, 2, photo, 5000), true);
+  assert.ok((await storeCapturedProof(sql, 3, 10, photo, 4000)).proofId);
+  assert.ok((await storeCapturedProof(sql, 1, 2, photo, 5000)).proofId);
   const workspace = await readPactWorkspace(sql, 10, new Date(5000));
   assert.equal(workspace.proofs.length, 3);
   assert.equal(workspace.proofs.filter((proof) => proof.image).length, 2);
@@ -282,4 +290,62 @@ test("profile posts separate public media from pact proof access and only author
     updateProfileDetails(sql, 10, null, "remove"),
   ]);
   assert.deepEqual(await readOwnProfile(sql, 10), { username:"renamed_poster", bio:"New bio", photo: undefined });
+});
+
+
+test("preserves the original pact day across the DST cutoff, retries, peer review and clarification", { skip }, async (t) => {
+  const { sql } = await pilot(t);
+  await sql.query("UPDATE pacts SET first_day='2026-03-07', tracking_from='2026-03-07' WHERE id=1");
+  await sql.query("UPDATE members SET joined_at=$1 WHERE pact=1 AND user_id=11", [Date.parse("2026-03-08T07:59:59Z")]);
+  const capture = { submissionId: randomUUID(), title: "", explanation: "", bytes: Buffer.from("capture"), contentType: "image/png" } as const;
+  const cutoff = Date.parse("2026-03-08T08:00:00Z");
+  const deadline = Date.parse("2026-03-09T08:00:00Z");
+  const first = await storeCapturedProof(sql, 1, 10, capture, cutoff - 1, "pending");
+  assert.ok(first.proofId);
+  assert.equal((await loadPendingProofAnalysis(sql, first.proofId, cutoff))?.activity, "Shared");
+  assert.equal((await storeCapturedProof(sql, 1, 10, capture, cutoff)).proofId, null);
+  const second = await storeCapturedProof(sql, 1, 10, { ...capture, submissionId: randomUUID() }, cutoff, "pending");
+  assert.ok(second.proofId);
+  const practice = await storeCapturedProof(sql, 1, 11, { ...capture, submissionId: randomUUID() }, cutoff - 1);
+  assert.ok(practice.proofId);
+  const { rows } = await sql.query(
+    "SELECT id, pact_day::text, scheduled_day::text, cutoff_at, review_deadline FROM proofs ORDER BY id",
+  );
+  assert.equal(rows.find((row) => row.id === first.proofId).scheduled_day, "2026-03-07");
+  assert.equal(rows.find((row) => row.id === first.proofId).review_deadline, String(deadline));
+  assert.equal(rows.find((row) => row.id === second.proofId).scheduled_day, "2026-03-08");
+  assert.equal(rows.find((row) => row.id === practice.proofId).scheduled_day, null);
+
+  assert.equal(await storeProofReview(sql, first.proofId, 12, "approved", "", cutoff), false);
+  assert.equal(await storeProofReview(sql, first.proofId, 2, "rejected", "Show the final step", cutoff), true);
+  assert.equal(await resolveProofAnalysis(sql, first.proofId, "passed", cutoff + 1), false);
+  assert.equal(await storeProofClarification(sql, first.proofId, 10, "One minute too early", cutoff - 1), false);
+  const clarifications = await Promise.all([
+    storeProofClarification(sql, first.proofId, 10, "The last step is in the lower corner.", cutoff + 1),
+    storeProofClarification(sql, first.proofId, 10, "Duplicate clarification", cutoff + 2),
+  ]);
+  assert.equal(clarifications.filter(Boolean).length, 1);
+  assert.equal(await storeProofReview(sql, first.proofId, 2, "approved", "Got it", deadline - 1), true);
+  assert.equal(await storeProofReview(sql, first.proofId, 11, "approved", "", deadline), false);
+  assert.equal(await resolveProofAnalysis(sql, second.proofId, "flagged", cutoff + 10, "Check the lower corner."), true);
+  const workspace = await readPactWorkspace(sql, 10, new Date(deadline - 1));
+  const reviewed = workspace.proofs.find((proof) => proof.id === String(first.proofId));
+  const flagged = workspace.proofs.find((proof) => proof.id === String(second.proofId));
+  assert.equal(reviewed?.status, "approved");
+  assert.equal(reviewed?.approvalSource, "peer");
+  assert.match(reviewed?.review ?? "", /Show the final step.*Got it/);
+  assert.equal(flagged?.assessmentNote, "Check the lower corner.");
+  const { checkIns } = workspace.pacts.find((pact) => pact.id === "1")!;
+  assert.equal(checkIns[0].streak, 1);
+  assert.deepEqual(checkIns[0].lastResult, { day: "2026-03-08", status: "pending" });
+
+  const auto = await storeCapturedProof(sql, 1, 10, { ...capture, submissionId: randomUUID() }, cutoff + 1, "pending");
+  assert.ok(auto.proofId);
+  const secondDeadline = Date.parse("2026-03-10T07:00:00Z");
+  assert.equal(await resolveProofAnalysis(sql, auto.proofId, "passed", secondDeadline), false);
+  assert.equal(await resolveProofAnalysis(sql, auto.proofId, "passed", secondDeadline - 1, "Clear proof."), true);
+  assert.equal(await storeProofReview(sql, auto.proofId, 2, "rejected", "Too late", secondDeadline - 1), false);
+  const completed = await readPactWorkspace(sql, 10, new Date(secondDeadline - 1));
+  assert.equal(completed.proofs.find((proof) => proof.id === String(auto.proofId))?.approvalSource, "ai");
+  assert.equal(completed.pacts.find((pact) => pact.id === "1")?.checkIns[0].streak, 2);
 });

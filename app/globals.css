@@ -1184,10 +1184,28 @@ dialog::backdrop {
 .pact-check-in-statuses {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-1);
   font-variant-numeric: tabular-nums;
 }
 .pact-check-in-statuses .badge { font-size: 12px; }
+.pact-member-result { min-width: 0; }
+.pact-day-status { margin-right: var(--space-1); font-weight: 600; }
+.pact-day-status[data-status="completed"] { color: var(--success-ink); }
+.pact-day-status[data-status="missed"], .pact-day-status[data-status="not_completed"] { color: var(--revision-ink); }
+.pact-timing {
+  margin-top: var(--space-1);
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+.pact-member-metrics { display: flex; flex-wrap: wrap; column-gap: var(--space-3); }
+.proof-assessment, .proof-clarification {
+  margin-block: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--rule);
+}
+.proof-assessment p { margin-top: var(--space-1); overflow-wrap: anywhere; white-space: pre-wrap; }
+.pact-setup-timing { margin: 0; }
 
 .account-shell { max-width: 700px; padding: var(--space-6); }
 .account-shell header, .account-actions { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }

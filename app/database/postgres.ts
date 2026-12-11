@@ -12,8 +12,8 @@ export function db() {
   return pool;
 }
 
-export async function transaction<T>(run: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await db().connect();
+export async function transaction<T>(run: (client: PoolClient) => Promise<T>, sql = db()): Promise<T> {
+  const client = await sql.connect();
   let discard = false;
   try {
     await client.query("BEGIN");

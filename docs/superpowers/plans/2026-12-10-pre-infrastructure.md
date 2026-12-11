@@ -35,8 +35,8 @@ The pilot flow is create a pact → invite a friend → submit proof → review 
 - [x] **Completion.** One clear AI pass or approval from one other pact member completes the original scheduled day. Approval can arrive after midnight. Multiple approvals or retries count as one completed day per pact member.
 - [x] **Flagged and rejected proofs.** A timely submission starts **Pending**. An AI flag moves the proof to **Needs review**. An unavailable AI check leaves it pending and sends it to peer review. A peer rejection marks the proof **Rejected** and includes a reason.
 - [x] **Resubmission and clarification.** Members can resubmit before midnight. During the 24 hours after cutoff, they can clarify the original proof and ask for another peer review. A fresh capture submitted after midnight is eligible for the new day.
-- [x] **Review expiry and streaks.** Keep the streak pending while a timely proof can still qualify. At the end of the review window, if every timely proof was rejected, mark the day **Not completed**. If a timely proof is still awaiting a decision and none has qualified, mark the day **Unverified** with zero streak credit. **Missed** and **Not completed** end the streak.
-- [ ] Decide when a new member's first scheduled check-in is due.
+- [x] **Review expiry and streaks.** Keep the streak pending while a timely proof can still qualify. At the end of the review window, if every timely proof was rejected, mark the day **Not completed**. If a timely proof is still awaiting a decision and none has qualified, mark the day **Unverified** with zero streak credit. **Missed** and **Not completed** end the streak. **Unverified** days preserve the prior streak without increasing it.
+- [x] **First check-in.** New pacts start on their first full local day. Each member’s first check-in is due on the next scheduled day after joining. Existing pacts retain their original end date and begin scoring prospectively. Off-schedule proofs remain available in history as practice.
 
 **Done when** the rules cover membership start, cutoff, approval, rejection, and review expiry.
 
@@ -61,11 +61,13 @@ Browser checks used Chromium with a simulated camera and screen source at deskto
 
 ## 6. Apply the pilot rules and replay the flow
 
-- [ ] Apply the approved daily target, timezone, cutoff, and review window to submissions and the pact overview. Cover a normal day and a daylight-saving transition.
-- [ ] Submit one proof just before midnight and another at midnight. Approve the first the next day and verify it completes the original day. Retry the submission and verify the completed-day count stays at one.
-- [ ] Exercise an AI pass, an AI flag followed by a peer approval, and an unavailable AI check. Verify that a peer rejection records a reason and that a clarification can return the original proof to review within the window.
-- [ ] Check the final status and streak for days with no timely submission, all timely proofs rejected, and review still pending at expiry.
-- [ ] Replay the flow on a phone-sized screen, including invite entry, photo and time-lapse capture, submission history, and review feedback.
+- [x] Apply the approved daily target, timezone, cutoff, and review window to submissions and the pact overview. Cover a normal day and a daylight-saving transition.
+- [x] Submit one proof just before midnight and another at midnight. Approve the first the next day and verify it completes the original day. Retry the submission and verify the completed-day count stays at one.
+- [x] Exercise an AI pass, an AI flag followed by a peer approval, and an unavailable AI check. Verify that a peer rejection records a reason and that a clarification can return the original proof to review within the window.
+- [x] Check the final status and streak for days with no timely submission, all timely proofs rejected, and review still pending at expiry.
+- [x] Replay the flow on a phone-sized screen, including invite entry, photo and time-lapse capture, submission history, and review feedback.
+
+PostgreSQL integration tests covered the cutoff and review expiry. Two test accounts used a fresh PostgreSQL schema in Chromium at phone and desktop sizes. Capture used a simulated camera, and the OpenAI Responses endpoint was stubbed for pass, flag, and failure. The flow also passed after an app restart.
 
 **Done when** the displayed progress matches the recorded rules and the two-account flow works from a fresh database.
 

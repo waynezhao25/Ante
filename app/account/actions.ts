@@ -6,6 +6,8 @@ import { redirect } from "next/navigation";
 import { account, digest, frequencies, startSession } from "./store";
 import { destination, isInviteToken } from "./navigation";
 import { db, transaction } from "../database/postgres";
+import { dayKey, TIMEZONE } from "../lib/proofs";
+import { addDays } from "../lib/pact-schedule";
 
 const derive = promisify(scrypt);
 const field = (data:FormData,key:string) => String(data.get(key) ?? "");
@@ -62,6 +64,13 @@ export async function createPact(data:FormData) {
   if (!activity || activity.length>80 || activity.includes("\0") || !Number.isInteger(days) || days<1 || days>365 ||
       !frequencies.includes(frequency) || consequence.length>180 || consequence.includes("\0"))
     redirect("/?flow=create&error=Check+your+pact+settings.");
+  const requestedZone = field(data, "timeZone").trim() || TIMEZONE;
+  let timeZone: string;
+  try {
+    timeZone = new Intl.DateTimeFormat("en-US", { timeZone: requestedZone }).resolvedOptions().timeZone;
+  } catch {
+    redirect("/?flow=create&error=Choose+a+valid+timezone.");
+  }
   const created = await transaction(async (client) => {
     // ponytail: serialize pact creation while allocating from the fixed four-digit code space.
     await client.query("LOCK TABLE pacts IN SHARE ROW EXCLUSIVE MODE");
@@ -69,11 +78,13 @@ export async function createPact(data:FormData) {
     const used = new Set(rows.map(row => row.code));
     const available = Array.from({length:10000},(_,i)=>String(i).padStart(4,"0")).filter(code=>!used.has(code));
     if (!available.length) return false;
+    const now = Date.now();
+    const firstDay = addDays(dayKey(now, timeZone), 1);
     const { rows: [pact] } = await client.query<{ id: number }>(`
-      INSERT INTO pacts(activity,days,frequency,consequence,code,invite,started)
-      VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id
-    `, [activity, days, frequency, consequence, available[randomInt(available.length)], randomBytes(16).toString("hex"), Date.now()]);
-    await client.query("INSERT INTO members(user_id,pact) VALUES($1,$2)", [user.id, pact.id]);
+      INSERT INTO pacts(activity,days,frequency,consequence,code,invite,started,time_zone,first_day,tracking_from)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) RETURNING id
+    `, [activity, days, frequency, consequence, available[randomInt(available.length)], randomBytes(16).toString("hex"), now, timeZone, firstDay]);
+    await client.query("INSERT INTO members(user_id,pact,joined_at) VALUES($1,$2,$3)", [user.id, pact.id, now]);
     return true;
   });
   if (!created) redirect("/?flow=create&error=All+invite+codes+are+in+use.");
@@ -88,6 +99,6 @@ export async function joinPact(data:FormData) {
     ? await db().query<{ id: number }>("SELECT id FROM pacts WHERE invite=$1", [token])
     : !token && /^\d{4}$/.test(code) && await db().query<{ id: number }>("SELECT id FROM pacts WHERE code=$1", [code]);
   if (!result || !result.rows[0]) redirect(destination(data,"No pact found. Check the invite and try again."));
-  await db().query("INSERT INTO members(user_id,pact) VALUES($1,$2) ON CONFLICT DO NOTHING", [user.id, result.rows[0].id]);
+  await db().query("INSERT INTO members(user_id,pact,joined_at) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", [user.id, result.rows[0].id, Date.now()]);
   redirect("/");
 }

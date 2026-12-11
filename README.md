@@ -49,7 +49,7 @@ In **My pacts**, select your avatar to open your profile. Click your photo, the 
 
 To create a profile post, open one of your proofs in **Submission history** and select **Add to profile**. Posts appear in a gallery. Open a tile to view the proof and its visibility options. Each post starts **Private**, visible only to you. Select **Public** to let anyone with your profile link see the post and your profile. You can switch a post back to **Private** at any time. Pact members continue to use submission history for peer review.
 
-Open **My pacts**, then choose **Submit proof**. Take a photo, upload a photo, record a camera time-lapse, or record your screen on a supported desktop browser. Preview one attachment, add an optional note, and submit it for a pact member to review. One peer decision completes a review, and a revision requires feedback.
+Open **My pacts**, then choose **Submit proof**. Take a photo, upload a photo, record a camera time-lapse, or record your screen on a supported desktop browser. Preview one attachment, add an optional note, and save it. Today’s check-ins show each member’s day status, streak, and missed-day count. Rejections include feedback in Submission history.
 
 The local pilot stores proof media in PostgreSQL and serves it only to members of the associated pact. It accepts JPEG, PNG, and WebP photos up to 5 MiB and WebM or MP4 captures up to 12 MiB. Existing text and image proofs remain in history. Camera and screen capture use browser permissions and require localhost or HTTPS. In the camera preview, **Switch camera** changes the lens when another camera is available, and **Mirror image** flips both the preview and the saved proof horizontally. A camera time-lapse samples up to two minutes of work and plays back about eight times faster. Screen clips run for up to 30 seconds. Both recording modes are silent.
 
@@ -92,29 +92,17 @@ This project started with a group of friends who wanted to keep each other consi
 
 ## Proof verification
 
-### AI assistant
+### Scheduled check-ins
 
-The planned AI worker sends photos or selected video frames to a hosted, vision-capable model. An example response for a photo of a solution follows.
+Pacts use Pacific time in the pilot. A new pact starts on its first full calendar day. New members begin on their next scheduled full day, and existing pacts begin tracking prospectively while retaining their original end date. Weekly schedules repeat from the first day of the pact. One, two, or three check-ins per week use days 1, days 1 and 4, or days 1, 3, and 5 of each pact week, respectively.
 
-```json
-{
-  "proofType": "photo",
-  "approachSummary": "Single-pass hash map storing complement → index",
-  "complexity": "O(n) time, O(n) space",
-  "looksCorrect": true,
-  "flags": [],
-  "verdict": "likely_valid"
-}
-```
+The server records the day when it accepts a proof. The full 11:59 PM minute counts. On-day submissions can earn one check-in per member and date. Off-schedule captures appear in history as practice. One clear AI pass or one peer approval completes the check-in, even if the decision comes during the 24 hours after cutoff. A peer rejection includes a reason. The author can submit new evidence before midnight or add one text clarification to the original proof after cutoff while the review window is open.
 
-The AI reads visible work from photos or video frames, summarizes the approach where it can, and flags unclear or off-topic evidence. Verdicts are `likely_valid`, `needs_attention`, or `invalid`.
+A scheduled day with no timely proof is **Missed**. At review expiry, a day with all timely proofs rejected is **Not completed**. A day with a decision still outstanding is **Unverified**. Missed and Not completed reset the streak. Pending and Unverified days earn zero streak credit and preserve the prior streak.
 
-### Peer review
+### Optional AI proof check
 
-- One other pact member can verify a flagged proof. A peer rejection includes a reason.
-- Proofs belong to the pact day in which the server receives them. The cutoff is local midnight in the pact’s timezone.
-- After midnight, members have 24 hours to clarify a timely proof and request another peer review. A fresh capture can count toward the new day.
-- See the [pilot pact-day rules](docs/superpowers/plans/2026-12-10-pre-infrastructure.md#3-agree-on-the-pilot-rules) for pending proofs, review expiry, and streak credit.
+Peer review works on its own. To enable local AI checks, set `ANTE_PROOF_AI_ENABLED=1` and a server-only `OPENAI_API_KEY` in `.env.local`. Restart the app and make `ffmpeg` available on the server’s PATH for video evidence. The check sends the pact habit and a photo or up to three sampled video frames to OpenAI. A flag or failed check leaves the proof available for a pact member to review. [OpenAI image inputs](https://developers.openai.com/api/docs/guides/images-vision)
 
 ### Anti-cheat
 
@@ -154,30 +142,13 @@ The AI reads visible work from photos or video frames, summarizes the approach w
 | Database | PostgreSQL with `pg` and versioned SQL migrations |
 | File storage | Private PostgreSQL media for the local pilot, with private AWS S3 planned for hosting |
 | Background jobs | AWS SQS + Lambda (or Inngest) |
-| AI | Hosted vision LLM API with structured output, plus an embeddings API |
+| AI | Optional OpenAI vision check with structured output |
 | Validation | zod |
 | Notifications | Web push + email (e.g. Resend) |
 
 ### Proof pipeline
 
-```
-Camera, photo upload, or screen capture → preview → member submits proof
-Attachment and proof saved together in PostgreSQL → peer review
-When AI is enabled, proof creation enqueues analysis before peer review
-
-Worker:
-  1. Load the photo or sample frames from the time-lapse
-  2. Call LLM API with system prompt + proof + JSON schema
-  3. Validate response with zod (retry once on failure)
-  4. Check for reused evidence
-  5. Approve clear proof or send flagged proof to peer review and notify the pact
-
-Scheduled jobs:
-  - Close review windows
-  - At the pact's cutoff, close that day's submission period; retain submissions for later review
-  - After review resolution, evaluate each player's day using timely submissions
-  - Record one result per member and pact day after review resolution
-```
+Ante saves the evidence and the scheduled date in one PostgreSQL operation. When AI checks are enabled, the pilot checks the saved proof after returning the submission response. PostgreSQL preserves the original decision and any follow-up peer review. The workspace computes daily results using the recorded dates and decision deadlines. A durable job queue remains part of the hosting work.
 
 ### Data model (draft)
 
@@ -189,15 +160,11 @@ The pilot schema connects accounts, pacts, and peer reviews to proof captured in
 | `profiles` | Optional profile per account with a unique lowercase username, bio, and photo |
 | `profile_posts` | Proofs the author chooses to add to their profile, with per-post visibility and posting time |
 | `pacts` | Pact duration, cutoff, timezone, and optional make-up agreement |
-| `pact_members` | Who's in which pact |
-| `rules` | Rule definitions stored as JSON (metric, threshold, period, filters) |
-| `proofs` | Check-in title, optional explanation, exactly one of `image_key` or `video_key`, `media_content_type`, and server `submitted_at` |
+| `members` | Pact membership and join time |
+| `proofs` | Check-in title, optional explanation, media reference, server submission time, scheduled date, assessment, and clarification |
 | `proof_media` | Private photo and video bytes for the local PostgreSQL pilot |
-| `ai_analyses` | Raw + parsed AI output, verdict, flags, embedding |
-| `reviews` | Approve/reject decisions with reasons |
-| `day_results` | Final result per pact, member, and scheduled day after review resolution. These results support missed check-in counts and streaks. |
-
-In the planned verification flow, timely proofs start pending. A clear AI pass or peer approval completes the check-in. Flagged proofs enter peer review, where a rejection includes feedback.
+| `reviews` | Initial peer decisions and feedback |
+| `clarification_reviews` | Follow-up decisions after an author clarifies the original proof |
 
 ---
 
@@ -218,6 +185,5 @@ In the planned verification flow, timely proofs start pending. A clear AI pass o
 
 ## Open questions
 
-- **New members.** Decide when their first scheduled check-in is due.
 - **Capture limits** include supported formats, recording length, time-lapse speed, and retention.
 - **Make-up tasks.** Decide how members confirm completion of an agreed task.

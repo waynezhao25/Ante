@@ -3,7 +3,7 @@
 import Brand from "./components/brand";
 import ProofCapture from "./components/proof-capture";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   ArrowUpRight,
   CircleHelp,
@@ -25,16 +25,18 @@ import {
 } from "./components/workspace-ui";
 import {
   type Pact,
+  type MemberCheckIn,
   dayKey,
   dateLabel,
   type Proof,
   type Status,
   type View,
+  TIMEZONE,
 } from "./lib/proofs";
 
 import type { ProfileIdentity } from "./lib/profiles";
 import { postProof } from "./profile/posts/actions";
-import { saveReview } from "./pacts/actions";
+import { saveClarification, saveReview } from "./pacts/actions";
 
 const checkInStatuses: Status[] = ["pending", "approved", "rejected"];
 const checkInDateFormatter = new Intl.DateTimeFormat("en-US", {
@@ -42,18 +44,62 @@ const checkInDateFormatter = new Intl.DateTimeFormat("en-US", {
   month: "short",
   day: "numeric",
 });
+const dayLabels: Record<NonNullable<MemberCheckIn["dayStatus"]>, string> = {
+  open: "Open",
+  pending: "Pending",
+  completed: "Completed",
+  missed: "Missed",
+  not_completed: "Not completed",
+  unverified: "Unverified",
+  off_schedule: "Off schedule",
+};
+const assessmentLabels: Record<NonNullable<Proof["assessment"]>, string> = {
+  pending: "AI check pending",
+  passed: "AI check passed",
+  flagged: "AI check flagged",
+  unavailable: "AI check unavailable",
+};
+const assessmentDescriptions: Record<NonNullable<Proof["assessment"]>, string> = {
+  pending: "An AI result has yet to come back.",
+  passed: "The AI check found clear evidence for the pact activity.",
+  flagged: "The AI check found evidence that needs a closer look from a pact member.",
+  unavailable: "The AI check could not provide a result. A pact member can verify eligible proof.",
+};
+
+function zoneLabel(timeZone = TIMEZONE) {
+  return timeZone === TIMEZONE ? "Pacific time" : timeZone.replaceAll("_", " ");
+}
+
+function submittedLabel(date: string, timeZone = TIMEZONE) {
+  return timeZone === TIMEZONE ? dateLabel(date) : new Intl.DateTimeFormat("en-US", {
+    timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+  }).format(new Date(date));
+}
+
+function ProofStatus({ proof }: { proof: Proof }) {
+  let label: string | undefined;
+  if (proof.approvalSource === "ai") label = "AI approved";
+  else if (proof.approvalSource === "peer") label = "Peer approved";
+  else if (proof.assessment && proof.status === "rejected") label = "Rejected";
+  else if (proof.status === "pending" && proof.assessment) {
+    label = proof.assessment === "flagged" && !proof.clarification ? "Needs review" : "Pending";
+  }
+  return label ? <span className={`badge ${proof.status}`}>{label}</span> : <StatusBadge status={proof.status} />;
+}
 
 export default function Workspace({
   pacts,
   proofs,
   checkInDay,
   profile,
+  proofChecksEnabled = false,
   initialView = "overview",
 }: {
   pacts: Pact[];
   proofs: Proof[];
   checkInDay: string;
   profile?: ProfileIdentity | null;
+  proofChecksEnabled?: boolean;
   initialView?: View;
 }) {
   const router = useRouter();
@@ -66,18 +112,26 @@ export default function Workspace({
   const [modal, setModal] = useState<"submit" | "help" | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+  const [clarification, setClarification] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [observedDay, setObservedDay] = useState(checkInDay);
+  const [observedDays, setObservedDays] = useState<Record<string, string>>({});
+  const waitingForCheck = proofChecksEnabled && proofs.some((proof) =>
+    proof.mine && proof.status === "pending" && proof.assessment === "pending",
+  );
 
   useEffect(() => {
     let lastRefresh = -Infinity;
-    function updateDay(returning = false) {
+    const dates = new Map([[TIMEZONE, checkInDay]]);
+    for (const pact of pacts) if (pact.today) dates.set(pact.timeZone ?? TIMEZONE, pact.today);
+    function updateDay(refresh = false) {
       if (document.hidden) return;
-      const day = dayKey(new Date());
-      setObservedDay(day);
+      const date = new Date();
+      const days = Object.fromEntries(Array.from(dates.keys(), (timeZone) => [timeZone, dayKey(date, timeZone)]));
+      setObservedDays((previous) => Object.keys(days).length === Object.keys(previous).length &&
+        Object.keys(days).every((timeZone) => previous[timeZone] === days[timeZone]) ? previous : days);
       const now = performance.now();
-      if ((returning || day > checkInDay) && now - lastRefresh >= 1000) {
+      if ((refresh || Array.from(dates).some(([timeZone, day]) => days[timeZone] > day)) && now - lastRefresh >= 1000) {
         lastRefresh = now;
         router.refresh();
       }
@@ -85,7 +139,7 @@ export default function Workspace({
 
     const onReturn = () => updateDay(true);
     updateDay();
-    const timer = window.setInterval(updateDay, 30000);
+    const timer = window.setInterval(() => updateDay(waitingForCheck), waitingForCheck ? 5000 : 30000);
     document.addEventListener("visibilitychange", onReturn);
     window.addEventListener("focus", onReturn);
     return () => {
@@ -93,21 +147,16 @@ export default function Workspace({
       document.removeEventListener("visibilitychange", onReturn);
       window.removeEventListener("focus", onReturn);
     };
-  }, [checkInDay, router]);
-
-  const snapshotIsPast = observedDay > checkInDay;
-  const checkInDate = checkInDateFormatter.format(new Date(checkInDay));
+  }, [checkInDay, pacts, router, waitingForCheck]);
 
   const normalizedQuery = query.trim().toLowerCase();
-  const reviewQueue = proofs.filter(
-    (p) => !p.mine && p.status === "pending",
-  );
+  const reviewQueue = proofs.filter((p) => p.canReview);
   const currentProof = proofs.find((p) => p.id === selected);
+  const currentPact = pacts.find((p) => p.id === currentProof?.pactId);
   const filtered = proofs
     .filter(
       (p) =>
-        (view !== "reviews" ||
-          (!p.mine && p.status === "pending")) &&
+        (view !== "reviews" || p.canReview) &&
         (filter === "all" ||
           (filter === "mine" ? p.mine : p.status === filter)) &&
         `${p.problem} ${p.number} ${p.author}`
@@ -126,6 +175,7 @@ export default function Workspace({
     setSelected(null);
     setError("");
     setReason("");
+    setClarification("");
   }
   function openSubmission(id: string) {
     setPactId(id);
@@ -149,7 +199,11 @@ export default function Workspace({
     }
   }
   function reviewProof(status: "approved" | "rejected") {
-    if (currentProof) void persist(() => saveReview(currentProof.id, status, reason), "Review saved.");
+    if (currentProof?.canReview) void persist(() => saveReview(currentProof.id, status, reason), "Review saved.");
+  }
+  function clarifyProof(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (currentProof?.canClarify) void persist(() => saveClarification(currentProof.id, clarification), "Clarification saved. Your proof is ready for another review.");
   }
 
   return (
@@ -247,22 +301,27 @@ export default function Workspace({
               {pacts.map((pact) => {
                 const mine = pact.checkIns.find((member) => member.mine);
                 const count = mine ? mine.pending + mine.approved + mine.rejected : 0;
+                const day = pact.today ?? checkInDay;
+                const date = checkInDateFormatter.format(new Date(day));
+                const snapshotIsPast = (observedDays[pact.timeZone ?? TIMEZONE] ?? day) > day;
                 return (
                   <article className="pact-row" key={pact.id}>
                     <div>
                       <h2>{pact.name}</h2>
                       <div className="pact-progress">
                         <span>
-                          {pact.frequency} · {count} submitted {snapshotIsPast ? `on ${checkInDate}` : "today"}
+                          {pact.scheduleLabel ?? pact.frequency} · {count} submitted {snapshotIsPast ? `on ${date}` : "today"}
                         </span>
                       </div>
+                      {pact.today && <p className="pact-timing">One approved proof per scheduled day · Submit before midnight ({zoneLabel(pact.timeZone)}) · Review closes 24 hours later</p>}
                     </div>
                     <button className="button secondary"
                       aria-label={`Submit proof for ${pact.name}`} onClick={() => openSubmission(pact.id)}>
                       <Plus size={16} /> Submit proof
                     </button>
                     <div className="pact-check-ins">
-                      <h3>{snapshotIsPast ? `Check-ins for ${checkInDate}` : "Today’s check-ins"}</h3>
+                      <h3>{snapshotIsPast ? `Check-ins for ${date}` : "Today’s check-ins"}</h3>
+                      {mine?.dayStatus === "off_schedule" && <p className="pact-timing">Practice proof you submit today appears in your history without check-in credit.</p>}
                       <ul className="pact-check-in-list" role="list">
                         {pact.checkIns.map((member) => {
                           const statuses = checkInStatuses.filter((status) => member[status] > 0);
@@ -274,13 +333,26 @@ export default function Workspace({
                                   <strong>{member.label}</strong>
                                 </a>
                               ) : <strong>{member.label}</strong>}
-                              {statuses.length ? (
+                              <div className="pact-member-result">
                                 <div className="pact-check-in-statuses">
+                                  {member.dayStatus && <strong className="pact-day-status" data-status={member.dayStatus}>{dayLabels[member.dayStatus]}</strong>}
+                                  {!member.dayStatus && !statuses.length && <span className="muted">No check-in yet</span>}
                                   {statuses.map((status) => (
                                     <StatusBadge key={status} status={status} count={member[status]} />
                                   ))}
                                 </div>
-                              ) : <span className="muted">No check-in yet</span>}
+                                {(member.streak !== undefined || member.missed !== undefined) && (
+                                  <p className="pact-timing pact-member-metrics">
+                                    {member.streak !== undefined && <span>Streak {member.streak}</span>}
+                                    {member.missed !== undefined && <span>Missed {member.missed}</span>}
+                                  </p>
+                                )}
+                                {member.lastResult && (
+                                  <p className="pact-timing">
+                                    {checkInDateFormatter.format(new Date(member.lastResult.day))} · {dayLabels[member.lastResult.status]}
+                                  </p>
+                                )}
+                              </div>
                             </li>
                           );
                         })}
@@ -289,7 +361,7 @@ export default function Workspace({
                   </article>
                 );
               })}
-              {pacts.length > 0 && <p className="pact-cutoff">Daily activity shown in Pacific time</p>}
+              {pacts.some((pact) => !pact.today) && <p className="pact-cutoff">Daily activity shown in Pacific time</p>}
             </section>
           ) : (
             <section className="submissions-panel">
@@ -341,12 +413,16 @@ export default function Workspace({
                     </h3>
                     <p>
                       {view === "reviews"
-                        ? "New submissions from friends appear here."
+                        ? "Proof from friends appears here when it’s eligible for peer review."
                         : "Try another search or share your first proof."}
                     </p>
                   </div>
                 ) : (
-                  filtered.map((proof) => (
+                  filtered.map((proof) => {
+                    const pact = pacts.find((item) => item.id === proof.pactId);
+                    const today = observedDays[pact?.timeZone ?? TIMEZONE] ?? pact?.today ?? checkInDay;
+                    const proofDay = proof.pactDay ?? dayKey(proof.submittedAt, pact?.timeZone);
+                    return (
                       <button
                         key={proof.id}
                         className="proof-row"
@@ -354,6 +430,7 @@ export default function Workspace({
                           setSelected(proof.id);
                           setError("");
                           setReason("");
+                          setClarification("");
                         }}
                       >
                         <div className="proof-title">
@@ -366,7 +443,7 @@ export default function Workspace({
                               <span
                                 className={`difficulty ${proof.difficulty.toLowerCase()}`}
                               >
-                                {pacts.find((p) => p.id === proof.pactId)?.name}{proof.difficulty && ` · ${proof.difficulty}`}
+                                {pact?.name}{proof.difficulty && ` · ${proof.difficulty}`}
                               </span>
                               <span>·</span>
                               {proof.video ? "Video proof" : proof.image ? "Photo proof" : "Written explanation"}
@@ -380,20 +457,19 @@ export default function Workspace({
                               {proof.mine ? "You" : proof.author}
                             </strong>
                             <small>
-                              {!snapshotIsPast && dayKey(proof.submittedAt) === checkInDay
-                                ? "Today"
-                                : dateLabel(proof.submittedAt).split(",")[0]}
+                              {proofDay === today ? "Today" : checkInDateFormatter.format(new Date(proofDay))}
                             </small>
                           </span>
                         </div>
-                        <StatusBadge status={proof.status} />
+                        <ProofStatus proof={proof} />
                         <ArrowUpRight
                           className="row-arrow"
                           size={17}
                           aria-hidden="true"
                         />
                       </button>
-                    ))
+                    );
+                  })
                 )}
               </div>
             </section>
@@ -403,9 +479,9 @@ export default function Workspace({
       </div>
 
       {modal === "submit" && activePact && (
-        <ProofCapture pactId={activePact.id} pactName={activePact.name} close={closeModal} onSaved={() => {
+        <ProofCapture pactId={activePact.id} pactName={activePact.name} proofChecksEnabled={proofChecksEnabled} close={closeModal} onSaved={() => {
           closeModal();
-          setNotice("Proof saved and ready for peer review.");
+          setNotice("Proof saved to submission history.");
         }} />
       )}
 
@@ -413,9 +489,9 @@ export default function Workspace({
         <Modal title={currentProof.problem} close={closeModal} dismissDisabled={saving}>
           <div className="detail-meta">
             <span>
-              {pacts.find((p) => p.id === currentProof.pactId)?.name} {currentProof.number && `· #${currentProof.number} · ${currentProof.difficulty}`}
+              {currentPact?.name} {currentProof.number && `· #${currentProof.number} · ${currentProof.difficulty}`}
             </span>
-            <StatusBadge status={currentProof.status} />
+            <ProofStatus proof={currentProof} />
           </div>
           <div className="detail-author">
             <Avatar name={currentProof.authorProfile?.username ?? currentProof.author} photo={currentProof.authorProfile?.photo} small />
@@ -426,7 +502,7 @@ export default function Workspace({
                 </a>
               ) : <strong>{currentProof.author}</strong>}
               <small>
-                Submitted {dateLabel(currentProof.submittedAt)} · Pacific
+                Submitted {submittedLabel(currentProof.submittedAt, currentPact?.timeZone)} · {zoneLabel(currentPact?.timeZone)}
               </small>
             </div>
           </div>
@@ -460,6 +536,30 @@ export default function Workspace({
               <p>{currentProof.review}</p>
             </div>
           )}
+          {currentProof.assessment && (
+            <div className="proof-assessment">
+              <strong>{assessmentLabels[currentProof.assessment]}</strong>
+              <p>{currentProof.assessmentNote || assessmentDescriptions[currentProof.assessment]}</p>
+            </div>
+          )}
+          {currentProof.clarification && (
+            <div className="proof-assessment">
+              <strong>Author clarification</strong>
+              <p>{currentProof.clarification}</p>
+            </div>
+          )}
+          {currentProof.canClarify && (
+            <form className="proof-clarification" onSubmit={clarifyProof}>
+              <label>
+                Add clarification
+                <textarea rows={3} maxLength={1000} required value={clarification}
+                  onChange={(event) => setClarification(event.target.value)}
+                  placeholder="Explain what the reviewer should look for in your original proof." />
+              </label>
+              <p className="form-note">Clarify your original proof within 24 hours after the submission cutoff.</p>
+              <button type="submit" className="button primary" disabled={saving || !clarification.trim()}>Save clarification</button>
+            </form>
+          )}
           {currentProof.mine && (
             <div className="modal-actions">
               {currentProof.posted ? (
@@ -475,8 +575,7 @@ export default function Workspace({
             </div>
           )}
           {currentProof.mine && error && <p className="form-error" role="alert">{error}</p>}
-          {!currentProof.mine &&
-          currentProof.status === "pending" ? (
+          {currentProof.canReview && (
             <>
               <label>
                 Review note{" "}
@@ -514,12 +613,6 @@ export default function Workspace({
                 </button>
               </div>
             </>
-          ) : (
-            <p className="form-note">
-              {currentProof.mine
-                ? "Your friends can review this proof. You can’t review your own submission."
-                : "This review is saved in the submission history."}
-            </p>
           )}
         </Modal>
       )}

@@ -37,11 +37,11 @@ Pacts are transaction-free. The planned follow-through view tracks finalized mis
 
 ### Implemented prototype
 
-The Next.js app supports accounts, member profiles, pact creation, invitations and a members-only workspace. PostgreSQL stores proof submissions, private photo and video attachments, server timestamps and peer reviews. The workspace shows activity using Pacific calendar days.
+The Next.js app supports accounts, member profiles, pact creation, invitations and a members-only workspace. PostgreSQL stores proof submissions, private photo and video attachments, server timestamps and peer reviews. The workspace shows scheduled check-ins in the pact’s timezone, with daily outcomes, streaks, and missed-day counts. Peers can review a clarification submitted within the review window. Optional AI checks can assess a photo or sampled video frames.
 
 ### Planned MVP
 
-AI verification, peer review of flagged proofs, finalized daily results, streaks, missed check-in tracking, and notifications are planned. A future pact leaderboard will compare how consistently members meet their scheduled check-ins and show their current streaks.
+Hosted proof processing, make-up tracking, and notifications are planned. A future pact leaderboard will compare how consistently members meet their scheduled check-ins and show their current streaks.
 
 ### Productivity profiles
 
@@ -54,7 +54,6 @@ The MVP excludes solo or public pacts, LeetCode account integration, and time-ba
 ### Open decisions
 
 - Exact audience age range and any additional audience-specific requirements.
-- When a new member’s first scheduled check-in is due.
 - How long proof attachments are kept.
 - How members confirm they completed an agreed make-up task.
 

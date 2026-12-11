@@ -16,11 +16,12 @@ type Capture = { controller: AbortController; stream?: MediaStream; finish?: () 
 type Draft = { file: File; url: string; id: string; video: boolean; source: Mode | "gallery" };
 const photos = ["image/jpeg", "image/png", "image/webp"];
 
-export default function ProofCapture({ pactId, pactName, close, onSaved }: {
+export default function ProofCapture({ pactId, pactName, close, onSaved, proofChecksEnabled = false }: {
   pactId: string;
   pactName: string;
   close: () => void;
   onSaved: () => void;
+  proofChecksEnabled?: boolean;
 }) {
   const [capabilities, setCapabilities] = useState({ camera: false, timelapse: false, screen: false });
   const [phase, setPhase] = useState<Phase>("choose");
@@ -332,6 +333,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved }: {
         <label>Title <span className="muted">(optional)</span><input name="title" maxLength={120} disabled={saving} /></label>
         <label>Note <span className="muted">(optional)</span><textarea name="explanation" rows={3} maxLength={5000} disabled={saving} /></label>
         <p className="form-note">Review your preview before you save. Only members of this pact can view your saved proof.</p>
+        {proofChecksEnabled && <p className="form-note">Ante sends your photo or a few video frames to OpenAI for the proof check.</p>}
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="modal-actions">
           <button type="button" className="button secondary" disabled={saving} onClick={close}>Cancel</button>

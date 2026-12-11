@@ -90,6 +90,7 @@ export default async function Home({searchParams}:{searchParams:Promise<Record<s
       <label>Activity<input name="activity" required maxLength={80} placeholder="e.g. Solve a LeetCode problem"/></label>
       <label>Length in days<input name="days" type="number" min={1} max={365} defaultValue={30} required/></label>
       <label>Schedule<select name="frequency">{frequencies.map(f=><option key={f}>{f}</option>)}</select></label>
+      <p className="form-note pact-setup-timing">Submit one proof before midnight Pacific time on each scheduled day. Reviews can arrive within 24 hours after midnight.</p>
       <label>Missed check-in agreement (optional)<input name="consequence" maxLength={180} placeholder="e.g. Schedule a catch-up session"/></label>
       <div className="account-actions"><button className="button primary">Create pact</button><a href="/">Cancel</a></div>
     </form></> : flow==="join" ? <><h1>{invited ? `Join ${invited.activity}?` : "Join a pact"}</h1>

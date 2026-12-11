@@ -1,10 +1,10 @@
 # Ante
 
-**A web app that holds friend groups accountable for good habits: show proof every day, or pay up.**
+**A web app for friends to build habits together, share proof, and stay consistent.**
 
-> In Ante, a **pact** is one group commitment: a set of friends, a habit rule, a length, and a penalty.
+> In Ante, friends make a **pact** by agreeing on a habit, a schedule, and an optional make-up task.
 
-Ante lets a group of friends commit to a daily habit, submit proof each day, and have that proof checked by an AI assistant and approved by the rest of the group. Anyone who misses a day owes the agreed penalty. The app never holds money. It keeps score, and friends pay each other directly.
+Friends commit to a habit, submit proof, and review each other’s check-ins. Ante records progress toward the pact’s goal. Planned make-up tracking gives members a way to follow through after a missed check-in.
 
 LeetCode practice is an example pact. Friends can also set a check-in target for another habit.
 
@@ -57,12 +57,10 @@ The local pilot stores proof media in PostgreSQL and serves it only to members o
 
 ## Why
 
-Most people already know which habits they want to build. What's hard is sticking with them. Streak apps are easy to ignore because missing a day costs nothing and nobody notices.
-
-Ante adds two kinds of pressure:
+Most people already know which habits they want to build. The hard part is showing up consistently. Ante gives friends two ways to help each other follow through.
 
 1. **Social accountability.** Your friends see your proof every day, or see that it's missing.
-2. **Something at stake.** Before the pact starts, everyone agrees on a penalty, such as $5 per missed day. Owing your friends money in front of the whole group is a strong motivator.
+2. **A plan for missed days.** Friends can agree on a make-up task, such as scheduling a catch-up study session.
 
 This project started with a group of friends who wanted to keep each other consistent on LeetCode.
 
@@ -74,21 +72,21 @@ This project started with a group of friends who wanted to keep each other consi
    - the **rule** (e.g. *one approved coding-practice check-in per day*)
    - the **length** (e.g. 30 days)
    - the **daily cutoff** and timezone
-   - the **penalty** (e.g. $5 per missed day) and **where it goes** (split among players who complete the pact, or into a group fund)
+   - an optional **make-up task** for missed check-ins, such as a catch-up session
 2. **Submit proof in Ante.** Take a photo of handwritten code or a LeetCode solution, upload an existing photo, record a camera time-lapse while you work, or capture a short screen recording on a supported desktop browser. Preview the attachment and retake or replace it before sending it to your pact.
-3. **AI analysis.** An AI assistant summarizes the captured work and flags evidence that may need a closer look.
-4. **Peer approval.** The other players in the pact review the proof, with the AI summary next to it, and approve or reject it.
-5. **Submission deadline and later results.** The server records when proof was submitted and assigns it to a pact day. Reviews can finish after the cutoff. Once reviews are resolved, the day is evaluated using the number of approved proofs submitted on time.
-6. **Settle up.** When the pact ends, Ante calculates who owes whom and generates payment links (e.g. Venmo). Recipients confirm when they've been paid.
+3. **AI check.** A clear pass completes the scheduled check-in. The AI flags unclear proof for peer review.
+4. **Peer review.** One other pact member can approve a flagged proof or reject it with a reason. Members can resubmit before midnight or clarify their original proof during the 24-hour review window.
+5. **Daily results.** The server assigns timely proofs to the pact’s day. An approval within the review window completes the original day once.
+6. **Track follow-through.** Ante records finalized missed check-ins by pact and member. If the pact has a make-up task, members can record when they complete it.
 
 ---
 
 ## Core principles
 
-- **Friends only.** Ante relies on trust between people who know each other. There are no public or stranger pacts, because strangers have no reason to pay up.
-- **No real betting.** Ante does not hold, pool, or transfer money. Stakes work on the honor system and are settled directly between friends.
+- **Friends only.** Invitation-only pacts let members practice with people they know.
+- **Transaction-free pacts.** Ante measures progress in check-ins and make-up tasks.
 - **Proof of work.** Members can take or upload a photo, record a camera time-lapse, or capture their screen. Pact members can revisit the attachment when reviewing a check-in.
-- **AI assists, humans decide.** The AI summarizes and flags proofs so they're quick to review. Other players make the final call.
+- **AI checks with peer review.** A clear AI pass completes the check-in. A pact member can verify proof that needs another look.
 
 ---
 
@@ -113,12 +111,10 @@ The AI reads visible work from photos or video frames, summarizes the approach w
 
 ### Peer review
 
-- Every proof needs approval from the other players in the pact.
-- A rejection must include a reason.
-- The AI summary sits next to the proof, so reviewing takes seconds.
-- Proofs must be **submitted** before the daily cutoff (server timestamp). AI analysis and peer review may finish afterward; a timely submission does not fail simply because review is still pending.
-- Keep submission history by player and pact day, including the captured photo or video, server timestamp, AI analysis, review decision, and current status. Pact members can revisit submissions and review pending proofs after the cutoff.
-- Review-window length and the handling of unresolved reviews remain open decisions, separate from the submission deadline.
+- One other pact member can verify a flagged proof. A peer rejection includes a reason.
+- Proofs belong to the pact day in which the server receives them. The cutoff is local midnight in the pact’s timezone.
+- After midnight, members have 24 hours to clarify a timely proof and request another peer review. A fresh capture can count toward the new day.
+- See the [pilot pact-day rules](docs/superpowers/plans/2026-12-10-pre-infrastructure.md#3-agree-on-the-pilot-rules) for pending proofs, review expiry, and streak credit.
 
 ### Anti-cheat
 
@@ -138,11 +134,11 @@ The AI reads visible work from photos or video frames, summarizes the approach w
 - AI analysis with structured output
 - Peer approve/reject with a review window
 - Persistent submission history for later review, daily pass/fail evaluation after review resolution, streaks, and a group feed
-- Honor-system ledger with settle-up and payment links
+- Tracking for missed check-ins and agreed make-up tasks per pact member
 - Notifications for proofs waiting for review and approaching cutoffs
 
 **Out of scope (for now)**
-- Holding or transferring real money
+- Cash stakes, dollar-denominated debts, payment links, and payouts
 - Solo or public pacts
 - LeetCode account integration
 - Time-based rules (e.g. *30 minutes per day*)
@@ -174,57 +170,54 @@ Worker:
   2. Call LLM API with system prompt + proof + JSON schema
   3. Validate response with zod (retry once on failure)
   4. Check for reused evidence
-  5. Set status → pending_review; notify other players
+  5. Approve clear proof or send flagged proof to peer review and notify the pact
 
 Scheduled jobs:
   - Close review windows
   - At the pact's cutoff, close that day's submission period; retain submissions for later review
   - After review resolution, evaluate each player's day using timely submissions
-  - Write ledger entries only for finalized failed days
+  - Record one result per member and pact day after review resolution
 ```
 
 ### Data model (draft)
 
-The pilot schema connects accounts, pacts, and peer reviews to proof captured in Ante. [Ante pilot ERD](https://www.figma.com/board/TceMtGarpzna1GmCR537IE?node-id=1-160)
+The pilot schema connects accounts, pacts, and peer reviews to proof captured in Ante. [Original pilot ERD](https://www.figma.com/board/TceMtGarpzna1GmCR537IE?node-id=1-160)
 
 | Table | Purpose |
 |---|---|
 | `users` | Accounts |
 | `profiles` | Optional profile per account with a unique lowercase username, bio, and photo |
 | `profile_posts` | Proofs the author chooses to add to their profile, with per-post visibility and posting time |
-| `pacts` | Pact settings: length, cutoff, timezone, penalty, payout mode |
+| `pacts` | Pact duration, cutoff, timezone, and optional make-up agreement |
 | `pact_members` | Who's in which pact |
 | `rules` | Rule definitions stored as JSON (metric, threshold, period, filters) |
 | `proofs` | Check-in title, optional explanation, exactly one of `image_key` or `video_key`, `media_content_type`, and server `submitted_at` |
 | `proof_media` | Private photo and video bytes for the local PostgreSQL pilot |
 | `ai_analyses` | Raw + parsed AI output, verdict, flags, embedding |
 | `reviews` | Approve/reject decisions with reasons |
-| `day_results` | Final pass/fail per player per day after review resolution; no final result required at cutoff |
-| `ledger_entries` | Penalties owed |
-| `settlements` | Payments between players and their confirmation status |
+| `day_results` | Final result per pact, member, and scheduled day after review resolution. These results support missed check-in counts and streaks. |
 
-New proofs enter `pending_review`. When AI analysis is enabled, they pass through `analyzing` first. A peer review resolves the proof as `approved` or `rejected`.
+In the planned verification flow, timely proofs start pending. A clear AI pass or peer approval completes the check-in. Flagged proofs enter peer review, where a rejection includes feedback.
 
 ---
 
 ## Roadmap
 
 1. **Foundation** covers auth, pact creation, invites, member profiles, photo uploads, and in-app photo, time-lapse, and desktop screen capture.
-2. **Accountability loop:** submission history, peer review, review windows, daily evaluation after review resolution, streaks
-3. **Stakes:** ledger, settle-up with payment links, payment confirmation, notifications, duplicate detection
+2. **Accountability loop.** Submission history, peer review, review windows, daily evaluation, and streaks.
+3. **Follow-through.** Missed check-in tracking by pact and member, optional make-up tasks, notifications, and duplicate detection.
 4. **Productivity profiles.** Members choose which proofs and time-lapses to post, with private and public visibility per post.
-5. **Beyond the MVP:**
+5. **Beyond the MVP**
+   - A pact leaderboard based on the share of scheduled check-ins each member completed over the same period, with current streaks shown alongside it
    - AI follow-up questions when an explanation is thin
    - Solo pacts with a friend acting as referee
    - Time-based rules
-   - Other habits (gym, reading, language practice) using the same proof → review → ledger loop
+   - Other habits (gym, reading, language practice) using the same proof → review → progress loop
 
 ---
 
 ## Open questions
 
-- **Players who don't review:** if not enough players vote before the review window closes, does the AI verdict stand, or does the proof stay pending?
-- **Approval threshold:** a majority of the other players, or a fixed number?
-- **Review window length** determines how long pending submissions can be reviewed after submission. The daily cutoff closes submissions.
+- **New members.** Decide when their first scheduled check-in is due.
 - **Capture limits** include supported formats, recording length, time-lapse speed, and retention.
-- **Unpaid debts:** what happens when someone doesn't pay, beyond being blocked from joining new pacts until they settle?
+- **Make-up tasks.** Decide how members confirm completion of an agreed task.

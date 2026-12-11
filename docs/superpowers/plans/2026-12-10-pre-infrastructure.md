@@ -31,11 +31,14 @@ The pilot flow is create a pact → invite a friend → submit proof → review 
 
 ## 3. Agree on the pilot rules
 
-- [ ] Record the daily target, pact timezone, cutoff, and when a new member begins participating. The workspace currently displays Pacific dates and a count of submissions. Use the server-recorded submission time to assign each proof to a pact day.
-- [ ] Confirm whether the pilot keeps the current one-peer decision rule. The current schema permits one review per proof. Decide how review expiry should work and keep a timely proof visibly pending while it awaits a decision.
-- [ ] Define progress using the number of approved proofs. Check what the workspace should show for submitted, pending, approved, rejected, and missed days. Use daily coding practice as the first example.
+- [x] **Scheduled days and cutoff.** Use the pact's timezone, with Pacific time as the pilot default. The full 11:59 PM minute belongs to the current day. Server-recorded submissions before local midnight count toward that day. A scheduled day with no timely submission is **Missed**.
+- [x] **Completion.** One clear AI pass or approval from one other pact member completes the original scheduled day. Approval can arrive after midnight. Multiple approvals or retries count as one completed day per pact member.
+- [x] **Flagged and rejected proofs.** A timely submission starts **Pending**. An AI flag moves the proof to **Needs review**. An unavailable AI check leaves it pending and sends it to peer review. A peer rejection marks the proof **Rejected** and includes a reason.
+- [x] **Resubmission and clarification.** Members can resubmit before midnight. During the 24 hours after cutoff, they can clarify the original proof and ask for another peer review. A fresh capture submitted after midnight is eligible for the new day.
+- [x] **Review expiry and streaks.** Keep the streak pending while a timely proof can still qualify. At the end of the review window, if every timely proof was rejected, mark the day **Not completed**. If a timely proof is still awaiting a decision and none has qualified, mark the day **Unverified** with zero streak credit. **Missed** and **Not completed** end the streak.
+- [ ] Decide when a new member's first scheduled check-in is due.
 
-**Done when** the rules cover a submission at the cutoff, a retry of the same capture, and a peer reviewing an on-time submission the following day.
+**Done when** the rules cover membership start, cutoff, approval, rejection, and review expiry.
 
 ## 4. Move persistence to local PostgreSQL
 
@@ -58,8 +61,10 @@ Browser checks used Chromium with a simulated camera and screen source at deskto
 
 ## 6. Apply the pilot rules and replay the flow
 
-- [ ] Use the agreed target, timezone, and cutoff in the submission action and pact overview. Cover a normal day and a daylight-saving transition for the configured timezone.
-- [ ] Test a valid submission just before the cutoff and another at the cutoff. Review the first the following day and confirm it still counts toward the day it was submitted. Verify that a pending proof adds nothing to the approved count and retrying an approved proof leaves its count at one.
+- [ ] Apply the approved daily target, timezone, cutoff, and review window to submissions and the pact overview. Cover a normal day and a daylight-saving transition.
+- [ ] Submit one proof just before midnight and another at midnight. Approve the first the next day and verify it completes the original day. Retry the submission and verify the completed-day count stays at one.
+- [ ] Exercise an AI pass, an AI flag followed by a peer approval, and an unavailable AI check. Verify that a peer rejection records a reason and that a clarification can return the original proof to review within the window.
+- [ ] Check the final status and streak for days with no timely submission, all timely proofs rejected, and review still pending at expiry.
 - [ ] Replay the flow on a phone-sized screen, including invite entry, photo and time-lapse capture, submission history, and review feedback.
 
 **Done when** the displayed progress matches the recorded rules and the two-account flow works from a fresh database.

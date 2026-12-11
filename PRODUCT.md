@@ -18,20 +18,20 @@ The README is the confirmed product intent. Its roadmap describes planned capabi
 
 ## Positioning
 
-The central mechanism is a friend-group pact supported by proof submitted in Ante and reviewed by friends. LeetCode is an example habit. Planned AI analysis helps friends understand the work, and peers make the final decision.
+The central mechanism is a friend-group pact supported by proof submitted in Ante and reviewed by friends. LeetCode is an example habit. A clear AI pass can complete a scheduled check-in. One other pact member can verify proof that needs human review.
 
-The planned honor-system ledger records agreed missed-day penalties. Ante does not hold, pool, or transfer money; friends settle directly with each other.
+Pacts are transaction-free. The planned follow-through view tracks finalized missed check-ins and optional make-up tasks by pact and member.
 
 ## Operating Context
 
-- A **pact** is one group commitment with members, a habit rule, a duration, a daily cutoff and timezone, and an agreed penalty.
+- A **pact** is one group commitment with members, a habit rule, a duration, a daily cutoff and timezone, and an optional make-up agreement.
 - The initial rule is count-based. A pact can set a daily target for approved check-ins, such as one coding practice session.
 - Every new proof requires one photo or video. Members can take or upload a photo, record a camera time-lapse while they work, or record their screen on supported desktop browsers.
 - Members can preview, retake, or replace an attachment and choose when to submit. Pact members can view the photo or play the video from the proof detail screen.
 - Members can set a unique username, a short bio, and a profile photo. Pact members can open each other’s profiles. Publishing a post also makes the profile and its public posts available to visitors with the link.
 - Players submit proof, review friends' work, and revisit submission history. Rejections need a reason; players cannot approve their own proofs.
-- The submission cutoff closes a day's submissions. AI analysis and peer review may finish later. Pending review alone must not make an on-time submission fail.
-- Intended daily evaluation counts approved proofs submitted on time. The server records submission times and uses them to assign each proof to its pact day.
+- The server assigns proofs to a day using the pact’s timezone. A scheduled day with zero submissions before midnight is **Missed**. An AI pass or peer approval can complete a timely check-in during the 24-hour review window.
+- A peer rejection includes a reason. Members can resubmit before cutoff or clarify the original proof for peer reconsideration during the review window. See the [pilot pact-day rules](docs/superpowers/plans/2026-12-10-pre-infrastructure.md#3-agree-on-the-pilot-rules) for the final day statuses.
 
 ## Capabilities and Constraints
 
@@ -41,7 +41,7 @@ The Next.js app supports accounts, member profiles, pact creation, invitations a
 
 ### Planned MVP
 
-AI analysis, configurable approval thresholds, review windows, finalized daily results, streaks and notifications are planned.
+AI verification, peer review of flagged proofs, finalized daily results, streaks, missed check-in tracking, and notifications are planned. A future pact leaderboard will compare how consistently members meet their scheduled check-ins and show their current streaks.
 
 ### Productivity profiles
 
@@ -49,16 +49,14 @@ Members choose which of their proofs to publish on their profile. Posts start pr
 
 ### Scope boundaries
 
-The MVP excludes solo or public pacts, LeetCode account integration, and time-based rules. Holding or transferring money is outside the product's scope.
+The MVP excludes solo or public pacts, LeetCode account integration, and time-based rules. Pact obligations are nonfinancial. The product scope excludes cash stakes, balances owed, and payouts.
 
 ### Open decisions
 
 - Exact audience age range and any additional audience-specific requirements.
-- How many peer approvals a proof needs.
-- How long the review window lasts after submission.
-- What happens when too few players review or reviews remain unresolved.
+- When a new member’s first scheduled check-in is due.
 - How long proof attachments are kept.
-- How unpaid obligations are handled.
+- How members confirm they completed an agreed make-up task.
 
 ## Brand Commitments
 

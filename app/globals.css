@@ -1494,17 +1494,93 @@ dialog::backdrop {
   color: var(--success-ink);
 }
 .profile-feed {
-  display: grid;
-  gap: 14px;
   margin-top: 18px;
 }
-.profile-feed-empty,
-.profile-post {
+.profile-post-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.profile-post-tile {
+  position: relative;
+  display: grid;
+  width: 100%;
+  aspect-ratio: 1;
+  place-items: center;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 10px;
+  background: var(--paper-inset);
+}
+.profile-post-tile.video {
+  background: #191615;
+}
+.profile-post-tile.note {
+  border: 1px solid var(--rule);
+  background: var(--accent-wash);
+}
+.profile-post-tile > img,
+.profile-post-tile > video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: opacity 140ms var(--ease-out);
+}
+.profile-post-tile:hover > img,
+.profile-post-tile:hover > video {
+  opacity: 0.85;
+}
+.profile-tile-icon {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.profile-tile-play {
+  width: 36px;
+  height: 36px;
+  background: var(--accent);
+}
+.profile-tile-lock {
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  background: var(--sheet);
+  color: var(--accent-ink);
+}
+.profile-tile-note {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  max-width: 100%;
+  padding: clamp(8px, 2vw, 20px);
+  color: var(--accent-ink);
+  text-align: left;
+}
+.profile-tile-note > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--ink);
+  font: clamp(13px, 2.5vw, 25px)/1.15 var(--font-editorial);
+  overflow-wrap: anywhere;
+}
+.profile-feed-empty {
   min-width: 0;
   padding: 16px 18px;
   border: 1px solid var(--rule);
   border-radius: 14px;
   background: var(--sheet);
+}
+.profile-post-dialog {
+  width: min(720px, calc(100% - 32px));
 }
 .profile-feed-empty p {
   margin-bottom: var(--space-1);
@@ -1534,11 +1610,6 @@ dialog::backdrop {
   font-size: 11px;
   color: var(--ink-muted);
 }
-.profile-post h2 {
-  font: 500 25px/1.18 var(--font-editorial);
-  letter-spacing: -0.022em;
-  overflow-wrap: anywhere;
-}
 .profile-post-text {
   margin-top: var(--space-1);
   color: var(--ink-secondary);
@@ -1552,7 +1623,7 @@ dialog::backdrop {
   border-radius: 8px;
 }
 .profile-post-photo {
-  max-height: 380px;
+  max-height: min(62dvh, 540px);
   object-fit: contain;
   background: var(--paper-inset);
 }
@@ -1564,7 +1635,7 @@ dialog::backdrop {
 .profile-post-video video {
   display: block;
   width: 100%;
-  height: clamp(150px, 24vw, 240px);
+  height: clamp(150px, 54vw, 400px);
 }
 .profile-post-play {
   position: absolute;
@@ -1707,11 +1778,19 @@ dialog::backdrop {
   .profile-bio-slot {
     margin-top: 13px;
   }
-  .profile-post,
+  .profile-post-grid {
+    gap: 6px;
+  }
+  .profile-post-tile {
+    border-radius: 7px;
+  }
+  .profile-tile-lock {
+    top: 5px;
+    right: 5px;
+    width: 22px;
+    height: 22px;
+  }
   .profile-feed-empty {
     padding: 14px;
-  }
-  .profile-post h2 {
-    font-size: 22px;
   }
 }

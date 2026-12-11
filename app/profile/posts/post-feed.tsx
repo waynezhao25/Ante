@@ -1,4 +1,9 @@
-import { dayKey } from "../../lib/proofs";
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { FileText, LockKeyhole, Play } from "lucide-react";
+import { Modal } from "../../components/workspace-ui";
+import { dayKey, TIMEZONE } from "../../lib/proofs";
 import type { ProfilePost } from "../../lib/profiles";
 import PostVideo from "./post-video";
 import PostVisibilityControl from "./post-visibility";
@@ -7,36 +12,87 @@ const dateFormat = new Intl.DateTimeFormat("en-US", {
   month: "short",
   day: "numeric",
   year: "numeric",
-  timeZone: "America/Los_Angeles",
+  timeZone: TIMEZONE,
 });
 
+function PostTile({ post, owner, open }: { post: ProfilePost; owner: boolean; open: () => void }) {
+  const preview = useRef<HTMLVideoElement>(null);
+  const [nearViewport, setNearViewport] = useState(false);
+  const isPrivate = owner && post.visibility === "private";
+
+  useEffect(() => {
+    const video = preview.current;
+    if (!video) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return;
+      setNearViewport(true);
+      observer.disconnect();
+    }, { rootMargin: "160px" });
+    observer.observe(video);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <button type="button" className={`profile-post-tile ${post.media?.kind ?? "note"}`}
+      aria-label={`Open ${post.title}${isPrivate ? ", private post" : ""}`} onClick={open}>
+      {post.media?.kind === "photo" ? (
+        <img src={post.media.src} alt="" loading="lazy" />
+      ) : post.media?.kind === "video" ? (
+        <>
+          <video ref={preview} src={nearViewport ? post.media.src : undefined}
+            muted playsInline preload="metadata" aria-hidden="true"
+            onLoadedMetadata={({ currentTarget: video }) => {
+              if (video.duration > 0) video.currentTime = Math.min(0.08, video.duration / 2);
+            }} />
+          <span className="profile-tile-icon profile-tile-play" aria-hidden="true"><Play size={17} /></span>
+        </>
+      ) : (
+        <span className="profile-tile-note">
+          <FileText size={16} aria-hidden="true" />
+          <span>{post.title}</span>
+        </span>
+      )}
+      {isPrivate && <span className="profile-tile-icon profile-tile-lock" aria-hidden="true"><LockKeyhole size={13} /></span>}
+    </button>
+  );
+}
+
 export default function PostFeed({ posts, owner = false }: { posts: ProfilePost[]; owner?: boolean }) {
-  const today = dayKey(new Date());
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = posts.find((post) => post.id === selectedId);
+
   return (
     <section className="profile-feed" aria-label="Posts">
-      {!posts.length && (
+      {posts.length ? (
+        <ul className="profile-post-grid" role="list">
+          {posts.map((post) => (
+            <li key={post.id}><PostTile post={post} owner={owner} open={() => setSelectedId(post.id)} /></li>
+          ))}
+        </ul>
+      ) : (
         <div className="profile-feed-empty">
           <p>{owner ? "No posts yet." : "No public posts yet."}</p>
           {owner && <a href="/pacts?view=history">Choose a proof from submission history <span aria-hidden="true">→</span></a>}
         </div>
       )}
-      {posts.map((post) => (
-        <article className="profile-post" key={post.id} aria-label={post.title}>
-          <header className="profile-post-meta">
+      {selected && (
+        <Modal title={selected.title} className="profile-post-dialog" close={() => setSelectedId(null)}>
+          <div className="profile-post-meta">
             <div>
-              <strong>{post.media?.kind === "video" ? "Video" : post.media?.kind === "photo" ? "Photo" : "Note"}</strong>
-              <time dateTime={post.postedAt}>{dayKey(post.postedAt) === today ? "Today" : dateFormat.format(new Date(post.postedAt))}</time>
+              <strong>{selected.media?.kind === "video" ? "Video" : selected.media?.kind === "photo" ? "Photo" : "Note"}</strong>
+              <time dateTime={selected.postedAt}>
+                {dayKey(selected.postedAt) === dayKey(new Date()) ? "Today" : dateFormat.format(new Date(selected.postedAt))}
+              </time>
             </div>
-            {owner && <PostVisibilityControl id={post.id} initial={post.visibility} />}
-          </header>
-          <h2>{post.title}</h2>
-          {post.text && <p className="profile-post-text">{post.text}</p>}
-          {post.media?.kind === "photo" && (
-            <img className="profile-post-photo" src={post.media.src} alt={`Photo for ${post.title}`} loading="lazy" />
+            {owner && <PostVisibilityControl id={selected.id} initial={selected.visibility} />}
+          </div>
+          {selected.text && <p className="profile-post-text">{selected.text}</p>}
+          {selected.media?.kind === "photo" && (
+            <img className="profile-post-photo" src={selected.media.src} alt={`Photo for ${selected.title}`} />
           )}
-          {post.media?.kind === "video" && <PostVideo src={post.media.src} title={post.title} />}
-        </article>
-      ))}
+          {selected.media?.kind === "video" && <PostVideo src={selected.media.src} title={selected.title} />}
+        </Modal>
+      )}
     </section>
   );
 }

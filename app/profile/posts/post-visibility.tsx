@@ -47,6 +47,7 @@ export default function PostVisibilityControl({ id, initial }: { id: string; ini
         }}
         onKeyDown={(event) => {
           if (event.key === "Escape" && event.currentTarget.open) {
+            event.preventDefault();
             event.stopPropagation();
             close();
           }

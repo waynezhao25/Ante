@@ -46,11 +46,13 @@ export function Modal({
   children,
   close,
   dismissDisabled = false,
+  className,
 }: {
   title: string;
   children: ReactNode;
   close: () => void;
   dismissDisabled?: boolean;
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -66,6 +68,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
+      className={className}
       onCancel={(event) => {
         if (dismissDisabled) event.preventDefault();
         else close();

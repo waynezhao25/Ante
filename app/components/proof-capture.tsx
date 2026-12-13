@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Camera, CaretsToAxisDashedVertical, Images, Monitor, Plus, SwitchCamera, Timer } from "lucide-react";
 import { PROOF_PHOTO_MAX_BYTES, PROOF_VIDEO_MAX_BYTES } from "../lib/proofs";
-import { saveProof } from "../pacts/actions";
+import { beginProofUpload, finalizeProofUpload, saveProof } from "../pacts/actions";
 import { Modal } from "./workspace-ui";
 import {
   openCamera, recorderMimeType, stopStream, submissionId, takePhoto, takeTimeLapse, TIMELAPSE_RESOLUTION, TIMELAPSE_SECONDS,
@@ -17,12 +17,13 @@ type DiscardIntent = "close" | "reset";
 type Draft = { file: File; url: string; id: string; video: boolean; source: Mode | "gallery" };
 const photos = ["image/jpeg", "image/png", "image/webp"];
 
-export default function ProofCapture({ pactId, pactName, close, onSaved, proofChecksEnabled = false }: {
+export default function ProofCapture({ pactId, pactName, close, onSaved, proofChecksEnabled = false, directUploads = false }: {
   pactId: string;
   pactName: string;
   close: () => void;
   onSaved: () => void;
   proofChecksEnabled?: boolean;
+  directUploads?: boolean;
 }) {
   const [capabilities, setCapabilities] = useState({ camera: false, timelapse: false, screen: false });
   const [phase, setPhase] = useState<Phase>("choose");
@@ -42,6 +43,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
   const previewUrl = useRef<string | null>(null);
   const mounted = useRef(false);
   const saveInFlight = useRef(false);
+  const attemptedUpload = useRef<string | null>(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -250,17 +252,50 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
     }
   }
 
+  async function uploadProof(attachment: Draft, data: FormData) {
+    const title = String(data.get("title") ?? "");
+    const explanation = String(data.get("explanation") ?? "");
+    const finalize = () => finalizeProofUpload(pactId, attachment.id, title, explanation);
+
+    if (attemptedUpload.current === attachment.id) {
+      const retry = await finalize();
+      if (retry.status === "saved") return null;
+      if (retry.status !== "missing") return retry.error ?? "Couldn't confirm this upload. Try saving again.";
+    }
+
+    const { file } = attachment;
+    const grant = await beginProofUpload(pactId, attachment.id, file.type, file.size);
+    if (grant.status === "saved") return null;
+    if (grant.status !== "upload") return grant.error ?? "Couldn't prepare this upload. Try saving again.";
+
+    attemptedUpload.current = attachment.id;
+    const response = await fetch(grant.url, {
+      method: "PUT",
+      body: file,
+      credentials: "omit",
+      redirect: "error",
+      headers: { "Content-Type": file.type, "If-None-Match": "*" },
+    });
+    if (!response.ok && response.status !== 409 && response.status !== 412)
+      return "Couldn't upload this file. Try saving again.";
+
+    const result = await finalize();
+    return result.status === "saved" ? null : result.error ?? "Couldn't confirm this upload. Try saving again.";
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!draft || !previewReady || saveInFlight.current) return;
     const data = new FormData(event.currentTarget);
-    data.set("media", draft.file);
-    data.set("submissionId", draft.id);
+    if (!directUploads) {
+      data.set("media", draft.file);
+      data.set("submissionId", draft.id);
+    }
     saveInFlight.current = true;
     setSaving(true);
     setError("");
     try {
-      const failure = await saveProof(pactId, data);
+      const failure = directUploads ? await uploadProof(draft, data) : await saveProof(pactId, data);
       if (!mounted.current) return;
       if (failure) setError(failure);
       else onSaved();

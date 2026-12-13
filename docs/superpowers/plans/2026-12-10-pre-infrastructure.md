@@ -73,8 +73,17 @@ PostgreSQL integration tests covered the cutoff and review expiry. Two test acco
 
 ## 7. Hand off to infrastructure
 
-- [ ] Record the required configuration, migration command, and smoke-test steps. Capture the expected behavior for an expired session, a request from outside a pact, and a retry of the same proof.
+Use Vercel for Ante’s first hosted deployment. The goal is to get the app running and verify the full two-account flow over HTTPS.
+
+[Implementation plan for private proof storage and the hosted friends pilot](2026-12-11-proof-storage-and-friends-pilot.md)
+
+- [x] Record the required configuration, migration command, and smoke-test steps. Capture the expected behavior for an expired session, a request from outside a pact, and a retry of the same proof. [Vercel pilot setup](../../vercel-pilot-setup.md)
+- [x] Connect hosted PostgreSQL to Vercel Preview, apply the migrations, and verify email sign-up and pact membership with two synthetic accounts.
 - [ ] List the hosting requirements for the pilot. Include a managed PostgreSQL instance, server-side secrets, a connection limit sized for the runtime, a migration step, and a backup and restore check before storing pilot data. Keep app hosting and database access in the same region where practical. [PostgreSQL backup and restore](https://www.postgresql.org/docs/current/backup.html)
 - [ ] Configure private object storage for photos and video. Verify that membership controls access to both formats. Schedule background proof analysis as follow-up work.
 
 **Ready for infrastructure when** a fresh database can be set up from the documented steps and two friends can complete the invite, in-app capture, and review flow on PostgreSQL, including the cutoff and access checks.
+
+### Follow-up hosting comparison
+
+Once the Vercel deployment is working, run the same version of Ante in a managed Linux container. Use the same region, PostgreSQL setup, and proof storage where possible. From a phone, compare the time to confirm a saved proof, the time to start video playback, and the rate of failed submissions after idle time and during a rush of check-ins near the pact deadline. Weigh the results alongside cost, upkeep, and flexibility for future video processing before deciding where to host Ante long term.

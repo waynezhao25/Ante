@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import type { ProofContentType } from "../lib/proof-media";
+import type { StoredProofMedia } from "../lib/proof-media";
 import type { ProfilePost, PostVisibility } from "../lib/profiles";
 
 type PostRow = {
@@ -77,13 +77,13 @@ export async function updatePostVisibility(sql: Pool, proofId: number, userId: n
 }
 
 export async function readPostMedia(sql: Pool, proofId: number, viewerId: number | null) {
-  const { rows: [row] } = await sql.query<{ bytes: Buffer; content_type: ProofContentType }>(`
-    SELECT COALESCE(media.bytes, p.image) AS bytes, COALESCE(p.media_content_type,p.image_type) AS content_type
+  const { rows: [row] } = await sql.query<StoredProofMedia>(`
+    SELECT COALESCE(media.bytes, p.image) AS bytes, media.object_key, COALESCE(p.media_content_type,p.image_type) AS content_type
     FROM profile_posts post JOIN proofs p ON p.id=post.proof_id
     JOIN profiles owner ON owner.user_id=p.author
     LEFT JOIN proof_media media ON media.id=COALESCE(p.image_key, p.video_key)
     WHERE p.id=$1 AND (post.visibility='public' OR p.author=$2)
-      AND COALESCE(media.bytes,p.image) IS NOT NULL
+      AND (COALESCE(media.bytes,p.image) IS NOT NULL OR media.object_key IS NOT NULL)
       AND COALESCE(p.media_content_type,p.image_type) IN ('image/jpeg','image/png','image/webp','video/webm','video/mp4')
   `, [proofId, viewerId]);
   return row;

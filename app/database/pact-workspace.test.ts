@@ -6,6 +6,7 @@ import { Pool } from "pg";
 import { resolveGoogleAccount } from "./google-accounts";
 import { readPactWorkspace } from "./pact-workspace";
 import { loadPendingProofAnalysis, readProofMedia, resolveProofAnalysis, storeCapturedProof } from "./proof-media";
+import { findProofUpload, finishProofUpload, reserveProofUpload } from "./proof-uploads";
 import { storeProofClarification, storeProofReview } from "./proof-reviews";
 import { db } from "./postgres";
 import { readMemberProfile, readOwnProfile, readProfilePhoto, updateProfileDetails, upsertProfile } from "./profiles";
@@ -47,6 +48,7 @@ async function pilot(t: TestContext) {
   await sql.query(await readFile("app/database/migrations/003-profiles.sql", "utf8"));
   await sql.query(await readFile("app/database/migrations/004-profile-posts.sql", "utf8"));
   await sql.query(await readFile("app/database/migrations/005-pact-rules.sql", "utf8"));
+  await sql.query(await readFile("app/database/migrations/006-proof-objects.sql", "utf8"));
   return { sql, connectionString: scoped.href };
 }
 
@@ -191,7 +193,7 @@ test("stores concurrent retries once and keeps all proof media scoped to pact me
   assert.equal(rows[0].media_content_type, "video/webm");
   assert.equal((await sql.query("SELECT * FROM proof_media")).rowCount, 1);
   const id = rows[0].id;
-  assert.deepEqual(await readProofMedia(sql, id, 2), { bytes: capture.bytes, content_type: "video/webm" });
+  assert.deepEqual(await readProofMedia(sql, id, 2), { bytes: capture.bytes, object_key: null, content_type: "video/webm" });
   assert.equal(await readProofMedia(sql, id, 12), undefined);
   assert.equal((await readPactWorkspace(sql, 2, new Date(2000))).proofs[0].video, `/proofs/media?id=${id}`);
 
@@ -257,7 +259,7 @@ test("profile posts separate public media from pact proof access and only author
   assert.deepEqual((await readOwnPosts(sql, 10)).map((post) => post.visibility), ["private", "private"]);
   assert.deepEqual(await readPublicPosts(sql, "private_poster"), []);
   assert.equal(await readPostMedia(sql, 1, 2), undefined);
-  assert.deepEqual(await readPostMedia(sql, 1, 10), { bytes, content_type: "image/png" });
+  assert.deepEqual(await readPostMedia(sql, 1, 10), { bytes, object_key: null, content_type: "image/png" });
   assert.equal(await readMemberProfile(sql, "private_poster", null), null);
   assert.equal(await updatePostVisibility(sql, 1, 2, "public"), false);
 
@@ -273,7 +275,7 @@ test("profile posts separate public media from pact proof access and only author
   assert.equal((await readPublicPosts(sql, "private_poster"))[0].pactName, undefined);
   assert.ok(await readMemberProfile(sql, "private_poster", null));
   assert.ok(await readProfilePhoto(sql, 10, null));
-  assert.deepEqual(await readPostMedia(sql, 1, null), { bytes, content_type: "image/png" });
+  assert.deepEqual(await readPostMedia(sql, 1, null), { bytes, object_key: null, content_type: "image/png" });
   assert.equal(await readPostMedia(sql, 2, null), undefined);
   assert.equal((await readPactWorkspace(sql, 2, new Date())).proofs[0].posted, undefined);
   assert.equal((await readPactWorkspace(sql, 10, new Date())).proofs[0].posted, true);
@@ -348,4 +350,52 @@ test("preserves the original pact day across the DST cutoff, retries, peer revie
   const completed = await readPactWorkspace(sql, 10, new Date(secondDeadline - 1));
   assert.equal(completed.proofs.find((proof) => proof.id === String(auto.proofId))?.approvalSource, "ai");
   assert.equal(completed.pacts.find((pact) => pact.id === "1")?.checkIns[0].streak, 2);
+});
+
+test("finalizes one hosted proof across retries and preserves playback visibility", { skip }, async (t) => {
+  const { sql } = await pilot(t);
+  const submission = { pactId: 1, authorId: 10, submissionId: randomUUID() };
+  const outsider = { ...submission, authorId: 4 };
+  assert.equal((await reserveProofUpload(sql, outsider, "video/webm", 64)).status, "denied");
+
+  const upperCaseId = { ...submission, submissionId: submission.submissionId.toUpperCase() };
+  const attempts = [submission, upperCaseId, submission, upperCaseId];
+  const reservations = await Promise.all(attempts.map((request) => reserveProofUpload(sql, request, "video/webm", 64)));
+  const first = reservations[0];
+  assert.equal(first.status, "pending");
+  if (first.status !== "pending") assert.fail("Expected an upload reservation.");
+  assert.ok(reservations.every((state) => state.status === "pending" && state.upload.object_key === first.upload.object_key));
+  assert.equal((await reserveProofUpload(sql, submission, "video/webm", 65)).status, "different");
+  assert.equal((await sql.query("SELECT * FROM proofs")).rowCount, 0);
+  const fields = { submissionId: submission.submissionId, title: "A short clip", explanation: "" };
+  assert.equal((await finishProofUpload(sql, submission, fields, { ...first.upload, expected_size: 1 })).status, "different");
+
+  const finished = await Promise.all(Array.from({ length: 4 }, () => finishProofUpload(sql, submission, fields, first.upload)));
+  assert.deepEqual(finished.map((state) => state.status), ["saved", "saved", "saved", "saved"]);
+  const { rows: [proof] } = await sql.query<{ id: number }>("SELECT id FROM proofs");
+  assert.equal((await sql.query("SELECT * FROM proofs")).rowCount, 1);
+  assert.equal((await sql.query("SELECT * FROM proof_media")).rowCount, 1);
+  assert.equal((await sql.query("SELECT * FROM proof_uploads")).rowCount, 0);
+  assert.equal((await reserveProofUpload(sql, submission, "video/webm", 64)).status, "saved");
+  assert.equal((await findProofUpload(sql, outsider)).status, "denied");
+  const media = { bytes: null, object_key: first.upload.object_key, content_type: "video/webm" };
+  assert.deepEqual(await readProofMedia(sql, proof.id, 2), media);
+  assert.equal(await readProofMedia(sql, proof.id, 4), undefined);
+
+  await upsertProfile(sql, 10, "screen_test", "", "keep");
+  await addProfilePost(sql, proof.id, 10, Date.now());
+  assert.equal(await readPostMedia(sql, proof.id, 2), undefined);
+  assert.deepEqual(await readPostMedia(sql, proof.id, 10), media);
+  await updatePostVisibility(sql, proof.id, 10, "public");
+  assert.deepEqual(await readPostMedia(sql, proof.id, null), media);
+  await updatePostVisibility(sql, proof.id, 10, "private");
+  assert.equal(await readPostMedia(sql, proof.id, null), undefined);
+
+  const abandoned = { ...submission, submissionId: randomUUID() };
+  const pending = await reserveProofUpload(sql, abandoned, "image/png", 64);
+  if (pending.status !== "pending") assert.fail("Expected a pending upload.");
+  await sql.query("UPDATE proof_uploads SET expires_at=clock_timestamp() - interval '1 second'");
+  const abandonedFields = { ...fields, submissionId: abandoned.submissionId };
+  assert.equal((await finishProofUpload(sql, abandoned, abandonedFields, pending.upload)).status, "expired");
+  assert.equal((await reserveProofUpload(sql, abandoned, "image/png", 64)).status, "expired");
 });

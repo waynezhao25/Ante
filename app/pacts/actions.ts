@@ -5,11 +5,14 @@ import { after } from "next/server";
 import { account, parseRecordId } from "../account/store";
 import { db } from "../database/postgres";
 import { storeCapturedProof } from "../database/proof-media";
+import { findProofUpload, finishProofUpload, reserveProofUpload } from "../database/proof-uploads";
 import { storeProofClarification, storeProofReview } from "../database/proof-reviews";
 import { checkSubmittedProof, proofAnalysisEnabled } from "./proof-analysis";
-import { readProofCapture } from "../lib/proof-media";
+import { readProofCapture, readProofFields, validSubmissionId, validUploadSize } from "../lib/proof-media";
+import { createProofUploadUrl, proofObjectStorageConfigured, proofObjectStorageEnabled, verifyProofObject } from "./proof-storage";
 
 export async function saveProof(pact: string, data: FormData) {
+  if (proofObjectStorageEnabled()) return "Use the proof form to upload your file.";
   const user = await account();
   const pactId = parseRecordId(pact);
   if (!user || !pactId) return "Join this pact before submitting proof.";
@@ -21,6 +24,53 @@ export async function saveProof(pact: string, data: FormData) {
   if (analyze && proofId !== null) after(() => checkSubmittedProof(proofId));
   revalidatePath("/pacts");
   return null;
+}
+
+const denied = "Join this pact before submitting proof.";
+const storageUnavailable = "Proof uploads are temporarily unavailable.";
+const expired = "This upload expired. Discard the preview and capture or choose the file again.";
+
+export async function beginProofUpload(pact: string, submissionId: string, type: string, size: number) {
+  const user = await account();
+  const pactId = parseRecordId(pact);
+  if (!user || !pactId) return { error: denied };
+  if (!proofObjectStorageConfigured()) return { error: storageUnavailable };
+  if (!validSubmissionId(submissionId)) return { error: "Start a new proof submission and try again." };
+  if (!validUploadSize(type, size)) return { error: "Choose a photo up to 5 MB or a video up to 12 MB." };
+
+  const state = await reserveProofUpload(db(), { pactId, authorId: user.id, submissionId }, type, size);
+  if (state.status === "saved") {
+    revalidatePath("/pacts");
+    return { status: "saved" as const };
+  }
+  if (state.status !== "pending") return { error: state.status === "denied" ? denied : expired };
+  const url = await createProofUploadUrl(state.upload);
+  return url ? { status: "upload" as const, url } : { error: expired };
+}
+
+export async function finalizeProofUpload(pact: string, submissionId: string, title: string, explanation: string) {
+  const user = await account();
+  const pactId = parseRecordId(pact);
+  if (!user || !pactId) return { error: denied };
+  if (!proofObjectStorageConfigured()) return { error: storageUnavailable };
+  const fields = readProofFields(submissionId, title, explanation);
+  if (typeof fields === "string") return { error: fields };
+
+  const submission = { pactId, authorId: user.id, submissionId };
+  const state = await findProofUpload(db(), submission);
+  if (state.status === "saved") {
+    revalidatePath("/pacts");
+    return { status: "saved" as const };
+  }
+  if (state.status !== "pending") return { error: state.status === "denied" ? denied : expired };
+  const verification = await verifyProofObject(state.upload);
+  if (verification === "missing") return { status: "missing" as const };
+  if (verification === "invalid") return { error: "Ante couldn’t verify this file. Discard the preview and try again." };
+
+  const result = await finishProofUpload(db(), submission, fields, state.upload);
+  if (result.status !== "saved") return { error: result.status === "denied" ? denied : expired };
+  revalidatePath("/pacts");
+  return { status: "saved" as const };
 }
 
 export async function saveReview(id: string, decision: string, note: string) {

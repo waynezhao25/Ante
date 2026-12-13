@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
-import type { Pool } from "pg";
-import type { ProofCapture, ProofContentType } from "../lib/proof-media";
+import type { Pool, PoolClient } from "pg";
+import type { ProofContentType, ProofFields, StoredProofMedia } from "../lib/proof-media";
 import { isScheduled, memberStart, pactCutoff, reviewDeadline, scheduleFromRow, type ScheduleRow } from "../lib/pact-schedule";
 import { dayKey, type Assessment } from "../lib/proofs";
 import { transaction } from "./postgres";
 
 export async function storeCapturedProof(
-  sql: Pool, pactId: number, authorId: number, capture: ProofCapture, submittedAt: number, assessment: "pending" | "unavailable" = "unavailable",
+  sql: Pool | PoolClient, pactId: number, authorId: number,
+  capture: ProofFields & { contentType: ProofContentType } & ({ bytes: Buffer } | { objectKey: string }),
+  submittedAt: number, assessment: "pending" | "unavailable" = "unavailable",
 ) {
   const { rows: [row] } = await sql.query<ScheduleRow & { joined_at: string | null }>(`
     SELECT p.time_zone, p.first_day::text, p.tracking_from::text, p.days, p.frequency, p.started, m.joined_at
@@ -33,19 +35,19 @@ export async function storeCapturedProof(
       ON CONFLICT (pact, author, submission_id) DO NOTHING
       RETURNING id, image_key, video_key
     ), stored AS (
-      INSERT INTO proof_media (id, bytes)
-      SELECT COALESCE(image_key, video_key), $9 FROM submitted
+      INSERT INTO proof_media (id, bytes, object_key)
+      SELECT COALESCE(image_key, video_key), $9, $15 FROM submitted
     )
     SELECT EXISTS (SELECT 1 FROM membership) AS member, (SELECT id FROM submitted) AS proof_id
   `, [pactId, authorId, capture.submissionId, capture.title, capture.explanation,
-    submittedAt, capture.contentType, randomUUID(), capture.bytes, day, eligible ? day : null, cutoff,
-    reviewDeadline(cutoff), assessment]);
+    submittedAt, capture.contentType, randomUUID(), "bytes" in capture ? capture.bytes : null,
+    day, eligible ? day : null, cutoff, reviewDeadline(cutoff), assessment, "objectKey" in capture ? capture.objectKey : null]);
   return { member: result.member, proofId: result.proof_id };
 }
 
 export async function readProofMedia(sql: Pool, proofId: number, viewerId: number) {
-  const { rows: [row] } = await sql.query<{ bytes: Buffer; content_type: ProofContentType }>(`
-    SELECT media.bytes, p.media_content_type AS content_type
+  const { rows: [row] } = await sql.query<StoredProofMedia>(`
+    SELECT media.bytes, media.object_key, p.media_content_type AS content_type
     FROM proofs p JOIN members m ON m.pact=p.pact
     JOIN proof_media media ON media.id=COALESCE(p.image_key, p.video_key)
     WHERE p.id=$1 AND m.user_id=$2
@@ -58,7 +60,7 @@ export async function loadPendingProofAnalysis(sql: Pool, proofId: number, now: 
     SELECT media.bytes, p.media_content_type AS "contentType", pact.activity
     FROM proofs p JOIN pacts pact ON pact.id=p.pact
     JOIN proof_media media ON media.id=COALESCE(p.image_key, p.video_key)
-    WHERE p.id=$1 AND p.assessment='pending' AND p.review_deadline>$2 AND p.clarification IS NULL
+    WHERE p.id=$1 AND media.bytes IS NOT NULL AND p.assessment='pending' AND p.review_deadline>$2 AND p.clarification IS NULL
       AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.proof=p.id)
   `, [proofId, now]);
   return row;

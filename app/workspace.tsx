@@ -93,6 +93,7 @@ export default function Workspace({
   checkInDay,
   profile,
   proofChecksEnabled = false,
+  directUploads = false,
   initialView = "overview",
 }: {
   pacts: Pact[];
@@ -100,6 +101,7 @@ export default function Workspace({
   checkInDay: string;
   profile?: ProfileIdentity | null;
   proofChecksEnabled?: boolean;
+  directUploads?: boolean;
   initialView?: View;
 }) {
   const router = useRouter();
@@ -479,7 +481,7 @@ export default function Workspace({
       </div>
 
       {modal === "submit" && activePact && (
-        <ProofCapture pactId={activePact.id} pactName={activePact.name} proofChecksEnabled={proofChecksEnabled} close={closeModal} onSaved={() => {
+        <ProofCapture pactId={activePact.id} pactName={activePact.name} proofChecksEnabled={proofChecksEnabled} directUploads={directUploads} close={closeModal} onSaved={() => {
           closeModal();
           setNotice("Proof saved to submission history.");
         }} />

@@ -3,13 +3,14 @@ import { PROOF_PHOTO_MAX_BYTES, PROOF_VIDEO_MAX_BYTES } from "./proofs";
 
 export type ProofContentType = ImageType | "video/webm" | "video/mp4";
 
-export type ProofCapture = {
+export type ProofFields = {
   submissionId: string;
   title: string;
   explanation: string;
-  bytes: Buffer;
-  contentType: ProofContentType;
 };
+
+export type ProofCapture = ProofFields & { bytes: Buffer; contentType: ProofContentType };
+export type StoredProofMedia = { bytes: Buffer | null; object_key: string | null; content_type: ProofContentType };
 
 const ebmlMagic = Buffer.from("1a45dfa3", "hex");
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
@@ -47,15 +48,33 @@ function isWebM(bytes: Buffer) {
   return false;
 }
 
-function contentType(bytes: Buffer): ProofContentType | undefined {
+export function detectProofContentType(bytes: Buffer, fullSize = bytes.length): ProofContentType | undefined {
   const image = detectImageType(bytes);
   if (image) return image;
   if (isWebM(bytes)) return "video/webm";
   if (bytes.length >= 16 && bytes.toString("latin1", 4, 8) === "ftyp" &&
-      bytes.readUInt32BE(0) >= 16 && bytes.readUInt32BE(0) <= bytes.length &&
+      bytes.readUInt32BE(0) >= 16 && bytes.readUInt32BE(0) <= fullSize &&
       /^(?:isom|iso[2-9]|mp4[12]|avc1|M4V |dash)$/.test(bytes.toString("latin1", 8, 12)))
     return "video/mp4";
   return undefined;
+}
+
+export function validSubmissionId(value: unknown): value is string {
+  return typeof value === "string" && uuid.test(value);
+}
+
+export function readProofFields(submissionId: unknown, title: unknown, explanation: unknown): ProofFields | string {
+  if (!validSubmissionId(submissionId)) return "Start a new proof submission and try again.";
+  if (typeof title !== "string" || title.trim().length > 120 || title.includes("\0") ||
+      typeof explanation !== "string" || explanation.trim().length > 5000 || explanation.includes("\0"))
+    return "Keep the title within 120 characters and the note within 5,000 characters.";
+  return { submissionId, title: title.trim(), explanation: explanation.trim() };
+}
+
+export function validUploadSize(type: unknown, size: unknown): type is ProofContentType {
+  if (typeof type !== "string" || typeof size !== "number" || !Number.isInteger(size) || size < 1) return false;
+  if (["image/jpeg", "image/png", "image/webp"].includes(type)) return size <= PROOF_PHOTO_MAX_BYTES;
+  return ["video/webm", "video/mp4"].includes(type) && size <= PROOF_VIDEO_MAX_BYTES;
 }
 
 export async function readProofCapture(data: FormData): Promise<ProofCapture | string> {
@@ -67,22 +86,18 @@ export async function readProofCapture(data: FormData): Promise<ProofCapture | s
     return "Add one photo or video of your work.";
   if (file.size > PROOF_VIDEO_MAX_BYTES) return "Choose a photo up to 5 MB or a video up to 12 MB.";
 
-  const submissionId = data.get("submissionId");
-  if (typeof submissionId !== "string" || !uuid.test(submissionId) || data.getAll("submissionId").length !== 1)
-    return "Start a new proof submission and try again.";
-  const title = data.get("title") ?? "";
-  const explanation = data.get("explanation") ?? "";
-  if (typeof title !== "string" || title.trim().length > 120 || title.includes("\0") ||
-      typeof explanation !== "string" || explanation.trim().length > 5000 || explanation.includes("\0") ||
-      data.getAll("title").length > 1 || data.getAll("explanation").length > 1)
+  const fields = readProofFields(data.get("submissionId"), data.get("title") ?? "", data.get("explanation") ?? "");
+  if (typeof fields === "string") return fields;
+  if (data.getAll("submissionId").length !== 1) return "Start a new proof submission and try again.";
+  if (data.getAll("title").length > 1 || data.getAll("explanation").length > 1)
     return "Keep the title within 120 characters and the note within 5,000 characters.";
 
   const bytes = Buffer.from(await file.arrayBuffer());
-  const type = contentType(bytes);
+  const type = detectProofContentType(bytes);
   if (!type) return "Choose a JPEG, PNG or WebP photo, or a WebM or MP4 video.";
   if (type.startsWith("image/") && bytes.length > PROOF_PHOTO_MAX_BYTES)
     return "Choose a photo up to 5 MB.";
-  return { submissionId, title: title.trim(), explanation: explanation.trim(), bytes, contentType: type };
+  return { ...fields, bytes, contentType: type };
 }
 
 export const privateMediaHeaders = {

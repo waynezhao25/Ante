@@ -6,7 +6,7 @@ import { PROOF_PHOTO_MAX_BYTES, PROOF_VIDEO_MAX_BYTES } from "../lib/proofs";
 import { saveProof } from "../pacts/actions";
 import { Modal } from "./workspace-ui";
 import {
-  openCamera, recorderMimeType, stopStream, submissionId, takePhoto, takeTimeLapse, TIMELAPSE_SECONDS,
+  openCamera, recorderMimeType, stopStream, submissionId, takePhoto, takeTimeLapse, TIMELAPSE_RESOLUTION, TIMELAPSE_SECONDS,
 } from "./proof-capture-media";
 
 type CameraMode = "photo" | "timelapse";
@@ -46,12 +46,14 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
   useEffect(() => {
     mounted.current = true;
     const hasCamera = typeof navigator.mediaDevices?.getUserMedia === "function";
-    const canRecord = Boolean(recorderMimeType()) && typeof HTMLCanvasElement.prototype.captureStream === "function" &&
-      typeof createImageBitmap === "function";
+    const canRecordTimeLapse = typeof VideoEncoder !== "undefined" || (
+      Boolean(recorderMimeType()) && typeof HTMLCanvasElement.prototype.captureStream === "function" &&
+      typeof createImageBitmap === "function"
+    );
     setCapabilities({
       camera: hasCamera,
-      timelapse: hasCamera && canRecord,
-      screen: canRecord && typeof navigator.mediaDevices?.getDisplayMedia === "function",
+      timelapse: hasCamera && canRecordTimeLapse,
+      screen: canRecordTimeLapse && typeof navigator.mediaDevices?.getDisplayMedia === "function",
     });
     return () => {
       mounted.current = false;
@@ -140,13 +142,13 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
       const stream = mode === "screen"
         ? await navigator.mediaDevices.getDisplayMedia({
           audio: false,
-          video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 15, max: 15 } },
+          video: { ...TIMELAPSE_RESOLUTION, frameRate: { ideal: 15, max: 15 } },
         })
         : await openCamera([
           ...choices,
           ...(preferredCamera.current[mode] ? [{ deviceId: { exact: preferredCamera.current[mode] } }] : []),
           { facingMode: { ideal: mode === "timelapse" ? "user" : "environment" } },
-        ], signal);
+        ], signal, mode);
       if (signal.aborted) {
         stopStream(stream);
         return;

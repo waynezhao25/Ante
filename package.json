@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "lucide-react": "^1.85.0",
+    "mediabunny": "^1.66.7",
     "next": "^16.4.6",
     "openid-client": "^6.9.1",
     "pg": "^8.23.1",

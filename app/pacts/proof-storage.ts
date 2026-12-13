@@ -4,7 +4,8 @@ import { GetObjectCommand, PutObjectCommand, S3Client, S3ServiceException } from
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { awsCredentialsProvider } from "@vercel/oidc-aws-credentials-provider";
 import type { ProofUpload } from "../database/proof-uploads";
-import { detectProofContentType, privateMediaHeaders, proofMediaResponse, type StoredProofMedia } from "../lib/proof-media";
+import { detectProofContentType, privateMediaHeaders, proofMediaResponse, validUploadSize, type StoredProofMedia } from "../lib/proof-media";
+import { inspectProofVideo } from "../lib/proof-video-inspection";
 
 export function proofObjectStorageEnabled() {
   return process.env.VERCEL === "1" || Boolean(process.env.ANTE_S3_BUCKET?.trim());
@@ -58,26 +59,58 @@ export async function createProofUploadUrl(upload: ProofUpload) {
   return signedProofUpload(client, bucket, upload, Math.min(300, remaining));
 }
 
+async function readObjectRange(stream: ReadableStream<Uint8Array>, length: number, signal: AbortSignal) {
+  const bytes = Buffer.alloc(length);
+  const reader = stream.getReader();
+  const cancel = () => { void reader.cancel().catch(() => {}); };
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    signal.throwIfAborted();
+    let offset = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) return offset === length ? bytes : null;
+      if (value.byteLength > length - offset) {
+        await reader.cancel();
+        return null;
+      }
+      bytes.set(value, offset);
+      offset += value.byteLength;
+    }
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    reader.releaseLock();
+  }
+}
+
 export async function inspectProofObject(client: S3Client, bucket: string, upload: ProofUpload) {
-  const lastByte = Math.min(upload.expected_size, 65_536) - 1;
+  if (!validUploadSize(upload.expected_type, upload.expected_size)) return "invalid" as const;
+  const video = upload.expected_type.startsWith("video/");
+  const length = video ? upload.expected_size : Math.min(upload.expected_size, 65_536);
+  const lastByte = length - 1;
   const range = `bytes 0-${lastByte}/${upload.expected_size}`;
+  const signal = AbortSignal.timeout(10_000);
   try {
     const object = await client.send(new GetObjectCommand({
       Bucket: bucket, Key: upload.object_key, Range: `bytes=0-${lastByte}`,
-    }));
+    }), { abortSignal: signal });
     if (!object.Body) return "invalid" as const;
-    if (object.ContentRange !== range || object.ContentLength !== lastByte + 1 || object.ContentType !== upload.expected_type) {
-      await object.Body.transformToWebStream().cancel();
+    const stream = object.Body.transformToWebStream();
+    if (object.ContentRange !== range || object.ContentLength !== length || object.ContentType !== upload.expected_type) {
+      await stream.cancel();
       return "invalid" as const;
     }
-    const bytes = Buffer.from(await object.Body.transformToByteArray());
-    return bytes.length === lastByte + 1 && detectProofContentType(bytes, upload.expected_size) === upload.expected_type
-      ? "verified" as const : "invalid" as const;
+    const bytes = await readObjectRange(stream, length, signal);
+    if (!bytes || detectProofContentType(bytes, upload.expected_size) !== upload.expected_type) return "invalid" as const;
+    if (!video) return "verified" as const;
+    const verdict = await inspectProofVideo(bytes, upload.expected_type);
+    return verdict === "visible" ? "verified" as const : verdict;
   } catch (failure) {
     // With object-only permissions, S3 can return 403 for a missing key.
     if (failure instanceof S3ServiceException && [403, 404].includes(failure.$metadata.httpStatusCode ?? 0))
       return "missing" as const;
-    throw failure;
+    return "unavailable" as const;
   }
 }
 

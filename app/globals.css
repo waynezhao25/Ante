@@ -710,6 +710,21 @@ dialog::backdrop {
 .form-row > label {
   margin-top: 0;
 }
+.proof-retake {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-block: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-md);
+  background: var(--revision-wash);
+}
+.proof-retake > div { flex: 1 1 220px; }
+.proof-retake strong { color: var(--revision-ink); }
+.proof-retake p { margin-top: var(--space-1); color: var(--ink-secondary); }
+.proof-retake .button { min-height: 44px; }
 .proof-capture {
   padding-block: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--rule);

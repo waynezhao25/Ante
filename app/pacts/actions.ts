@@ -9,26 +9,43 @@ import { findProofUpload, finishProofUpload, reserveProofUpload } from "../datab
 import { storeProofClarification, storeProofReview } from "../database/proof-reviews";
 import { checkSubmittedProof, proofAnalysisEnabled } from "./proof-analysis";
 import { readProofCapture, readProofFields, validSubmissionId, validUploadSize } from "../lib/proof-media";
+import { BLANK_PROOF_VIDEO_ERROR } from "../lib/proof-video-content";
+import { inspectProofVideo } from "../lib/proof-video-inspection";
 import { createProofUploadUrl, proofObjectStorageConfigured, proofObjectStorageEnabled, verifyProofObject } from "./proof-storage";
+
+const denied = "Join this pact before submitting proof.";
+const storageUnavailable = "Proof uploads are temporarily unavailable.";
+const expired = "This upload expired. Discard the preview and capture or choose the file again.";
+const invalidFile = "Ante couldn’t verify this file. Discard the preview and try again.";
+const inspectionUnavailable = "Ante couldn’t check this file right now. Try submitting it again.";
 
 export async function saveProof(pact: string, data: FormData) {
   if (proofObjectStorageEnabled()) return "Use the proof form to upload your file.";
   const user = await account();
   const pactId = parseRecordId(pact);
-  if (!user || !pactId) return "Join this pact before submitting proof.";
+  if (!user || !pactId) return denied;
   const capture = await readProofCapture(data);
   if (typeof capture === "string") return capture;
+  if (capture.contentType.startsWith("video/")) {
+    const submission = { pactId, authorId: user.id, submissionId: capture.submissionId };
+    const state = await findProofUpload(db(), submission);
+    if (state.status === "saved") {
+      revalidatePath("/pacts");
+      return null;
+    }
+    if (state.status === "denied") return denied;
+    const verdict = await inspectProofVideo(capture.bytes, capture.contentType);
+    if (verdict === "blank") return BLANK_PROOF_VIDEO_ERROR;
+    if (verdict === "invalid") return invalidFile;
+    if (verdict === "unavailable") return inspectionUnavailable;
+  }
   const analyze = proofAnalysisEnabled();
   const { member, proofId } = await storeCapturedProof(db(), pactId, user.id, capture, Date.now(), analyze ? "pending" : "unavailable");
-  if (!member) return "Join this pact before submitting proof.";
+  if (!member) return denied;
   if (analyze && proofId !== null) after(() => checkSubmittedProof(proofId));
   revalidatePath("/pacts");
   return null;
 }
-
-const denied = "Join this pact before submitting proof.";
-const storageUnavailable = "Proof uploads are temporarily unavailable.";
-const expired = "This upload expired. Discard the preview and capture or choose the file again.";
 
 export async function beginProofUpload(pact: string, submissionId: string, type: string, size: number) {
   const user = await account();
@@ -65,7 +82,9 @@ export async function finalizeProofUpload(pact: string, submissionId: string, ti
   if (state.status !== "pending") return { error: state.status === "denied" ? denied : expired };
   const verification = await verifyProofObject(state.upload);
   if (verification === "missing") return { status: "missing" as const };
-  if (verification === "invalid") return { error: "Ante couldn’t verify this file. Discard the preview and try again." };
+  if (verification === "blank") return { error: BLANK_PROOF_VIDEO_ERROR };
+  if (verification === "invalid") return { error: invalidFile };
+  if (verification === "unavailable") return { error: inspectionUnavailable };
 
   const result = await finishProofUpload(db(), submission, fields, state.upload);
   if (result.status !== "saved") return { error: result.status === "denied" ? denied : expired };

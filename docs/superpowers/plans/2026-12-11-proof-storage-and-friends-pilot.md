@@ -55,8 +55,14 @@ The [protected S3 Preview](https://ante-preview-waynezhao25s-projects.vercel.app
 
 ## 6. Verify the friends pilot before inviting anyone
 
-- [ ] On physical phones, test camera denial and recovery, photo and time-lapse capture, slow or interrupted upload, playback and seeking from the second account. Also test desktop screen capture and full-size fixtures. Confirm only metadata passes through Vercel on submission and playback. Use synthetic work with no sensitive screen content.
+- [x] Rehearse the hosted two-account proof flow in a phone-sized browser. Verify simulated camera denial and recovery, blank-clip rejection and retake, direct S3 upload, peer playback and seeking, and approval and feedback after reload.
+- [ ] On physical phones, test camera denial and recovery, photo and time-lapse capture, a blank clip retake error, slow or interrupted upload, playback and seeking from the second account. Also test desktop screen capture and full-size fixtures. Confirm only metadata passes through Vercel on submission and playback. Use synthetic work with no sensitive screen content.
 - [ ] On a scheduled day, test invite, approval, rejection with a reason, clarification and peer reconsideration within 24 hours of cutoff. Verify self-review and outsider review have no effect. Repeat the visibility checks above and confirm persistence after redeploy.
 - [ ] Start with 10 concurrent check-ins near cutoff, then retest for the planned pilot size. Expect one accepted proof per successful submission, the correct pact day, and zero duplicate credits or exhausted database connections. Record save time, playback start, failures, slow queries, pool use, stored bytes, and transfer cost. Log IDs and timings while keeping signed URLs, credentials, and proof contents private. Record the tested revision, devices, restore result and remaining issues in the setup guide. Mark Stage 7 complete only after the checks pass. **Owner** approves the invitation list and launch.
 
-**Later.** Keep durable AI jobs and video processing separate. Once Vercel works, compare the same revision on a managed Linux container using the same region, database and storage where possible. Compare idle and cutoff-burst phone results, upkeep and cost. Decide on reporting and operator removal before wider public sharing.
+## Later proof review
+
+- [ ] Add a background AI review for saved proof. Sample frames across the clip and assess whether the visible work supports the pact. Flag unrelated content or unclear evidence for peer review, and keep the original submission time and review window. A dark or static scene can still show valid work.
+- [ ] Keep durable AI jobs and video processing separate from the upload request.
+
+**Later hosting comparison.** Once Vercel works, compare the same revision on a managed Linux container using the same region, database and storage where possible. Compare idle and cutoff-burst phone results, upkeep and cost. Decide on reporting and operator removal before wider public sharing.

@@ -76,7 +76,11 @@ The hosted rollout verified the dedicated cleanup role by giving its test sessio
 
 ## Verify the hosted flow
 
+The current protected Preview passed the two-account flow in Chrome at a 390 px touch viewport. Two synthetic users signed up with email and joined a private pact. A simulated permission denial showed recovery guidance. A blank clip made no upload request. Record again kept the title and note, and the visible replacement uploaded directly to S3. The second pact member played, sought, and approved the proof. Both accounts saw the recorded approval and feedback after reload.
+
 Google sign-in appeared on the sign-in and signup forms. Ante sent the exact stable callback with state, a nonce, and S256 PKCE. The callback rejected the wrong state and replay and returned a canceled attempt to signup with its invite context. The Google authorization server accepts the registered Preview callback. A real Google sign-up with a previously unused email and physical-phone capture remain pilot checks.
+
+Ante checks camera and screen time-lapses for visible detail before creating the video preview or starting an upload. It samples across the recording and asks for a retake when nearly every sampled frame is featureless. The upload finalizer independently samples the video from private S3 before accepting it. If the decoder is unavailable, the draft can be retried. Local development uses FFmpeg on `PATH`; `ANTE_PROOF_FFMPEG_PATH` can specify a different executable. The Linux x64 build bundles FFmpeg with the pact page's upload action.
 
 A proof posted to a profile starts **Private**. Setting the profile post to **Public** lets a visitor outside the pact view the same attachment through Ante without changing the S3 permissions. Ante checks the post visibility before issuing a signed playback URL. Pact membership still controls access to the original proof, and the profile view omits the pact name for outsiders. [S3 presigned URLs](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html)
 

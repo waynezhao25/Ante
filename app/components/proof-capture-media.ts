@@ -1,3 +1,7 @@
+import {
+  BLANK_PROOF_VIDEO_ERROR, PROOF_FRAME_HEIGHT, PROOF_FRAME_WIDTH,
+  frameHasVisibleDetail, proofVideoIsBlank, sampleFrameIndices,
+} from "../lib/proof-video-content";
 import { PROOF_VIDEO_MAX_BYTES } from "../lib/proofs";
 
 export const TIMELAPSE_SECONDS = { camera: 120, screen: 30 };
@@ -184,6 +188,17 @@ export async function takeTimeLapse(
   const seconds = TIMELAPSE_SECONDS[source];
   const contentHint = screen ? "text" : "detail";
   const { canvas, context } = captureCanvas(video, TIMELAPSE_RESOLUTION.width.ideal, screen ? "shared screen" : "camera");
+  const detailCanvas = document.createElement("canvas");
+  detailCanvas.width = PROOF_FRAME_WIDTH;
+  detailCanvas.height = PROOF_FRAME_HEIGHT;
+  const detailContext = detailCanvas.getContext("2d", { alpha: false, willReadFrequently: true });
+  if (!detailContext) throw new Error("Couldn't check this recording. Try recording it again.");
+
+  const hasDetail = (frame: CanvasImageSource) => {
+    detailContext.drawImage(frame, 0, 0, PROOF_FRAME_WIDTH, PROOF_FRAME_HEIGHT);
+    return frameHasVisibleDetail(detailContext.getImageData(0, 0, PROOF_FRAME_WIDTH, PROOF_FRAME_HEIGHT).data);
+  };
+
   async function sampleFrames(append: (index: number, slot: number) => Promise<number | void>) {
     const started = performance.now();
     const deadline = started + seconds * 1000;
@@ -216,7 +231,14 @@ export async function takeTimeLapse(
     const frameDuration = TIMELAPSE_FRAME_MS / 1000;
     try {
       await output.start();
-      await sampleFrames((index) => input.add(index * frameDuration, frameDuration));
+      const detail: boolean[] = [];
+      await sampleFrames((index) => {
+        detail.push(hasDetail(canvas));
+        return input.add(index * frameDuration, frameDuration);
+      });
+      if (proofVideoIsBlank(sampleFrameIndices(detail.length).map((index) => detail[index]))) {
+        throw new Error(BLANK_PROOF_VIDEO_ERROR);
+      }
       await output.finalize();
       signal.throwIfAborted();
       const bytes = target.buffer;
@@ -243,6 +265,19 @@ export async function takeTimeLapse(
     }
     return stride;
   });
+
+  const detail: boolean[] = [];
+  for (const index of sampleFrameIndices(frames.length)) {
+    signal.throwIfAborted();
+    const image = await createImageBitmap(frames[index].image);
+    try {
+      detail.push(hasDetail(image));
+    } finally {
+      image.close();
+    }
+  }
+  signal.throwIfAborted();
+  if (proofVideoIsBlank(detail)) throw new Error(BLANK_PROOF_VIDEO_ERROR);
 
   // A hidden tab can throttle the canvas stream and stretch the output timeline.
   await waitForVisiblePage(signal);

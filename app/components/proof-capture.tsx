@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Camera, CaretsToAxisDashedVertical, Images, Monitor, Plus, SwitchCamera, Timer } from "lucide-react";
+import { BLANK_PROOF_VIDEO_ERROR } from "../lib/proof-video-content";
 import { PROOF_PHOTO_MAX_BYTES, PROOF_VIDEO_MAX_BYTES } from "../lib/proofs";
 import { beginProofUpload, finalizeProofUpload, saveProof } from "../pacts/actions";
 import { Modal } from "./workspace-ui";
@@ -11,9 +12,10 @@ import {
 
 type CameraMode = "photo" | "timelapse";
 type Mode = CameraMode | "screen";
+type TimeLapseMode = Exclude<Mode, "photo">;
 type Phase = "choose" | "camera-permission" | "screen-permission" | "camera" | "timelapse" | "sampling" | "screen" | "processing";
 type Capture = { controller: AbortController; stream?: MediaStream; finish?: () => void };
-type DiscardIntent = "close" | "reset";
+type DiscardIntent = "close" | "reset" | "refilm";
 type Draft = { file: File; url: string; id: string; video: boolean; source: Mode | "gallery" };
 const photos = ["image/jpeg", "image/png", "image/webp"];
 
@@ -33,10 +35,12 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [discardIntent, setDiscardIntent] = useState<DiscardIntent | null>(null);
   const [error, setError] = useState("");
+  const [blankRecording, setBlankRecording] = useState<TimeLapseMode | null>(null);
   const [mirrored, setMirrored] = useState(false);
   const [alternateCameras, setAlternateCameras] = useState<MediaTrackConstraints[]>([]);
   const camera = useRef<HTMLVideoElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
+  const recordAgain = useRef<HTMLButtonElement>(null);
   const capture = useRef<Capture | null>(null);
   const recordingStartedAt = useRef(0);
   const preferredCamera = useRef<Partial<Record<CameraMode, string>>>({});
@@ -75,11 +79,16 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
     return () => window.clearInterval(timer);
   }, [phase]);
 
+  useEffect(() => {
+    if (blankRecording) recordAgain.current?.focus();
+  }, [blankRecording]);
+
   function clearDraft() {
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
     previewUrl.current = null;
     setDraft(null);
     setPreviewReady(false);
+    setBlankRecording(null);
     setError("");
   }
 
@@ -117,6 +126,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
     }
     if (capture.current) finishCapture(capture.current);
     clearDraft();
+    if (intent === "refilm" && blankRecording) void openCapture(blankRecording);
   }
 
   function requestDiscard(intent: DiscardIntent) {
@@ -137,6 +147,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
     const session: Capture = { controller: new AbortController() };
     const { signal } = session.controller;
     capture.current = session;
+    setBlankRecording(null);
     setError("");
     setPhase(mode === "screen" ? "screen-permission" : "camera-permission");
     setAlternateCameras([]);
@@ -230,7 +241,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
     }
   }
 
-  async function recordTimeLapse(session: Capture, video: HTMLVideoElement, mode: "timelapse" | "screen") {
+  async function recordTimeLapse(session: Capture, video: HTMLVideoElement, mode: TimeLapseMode) {
     const stop = new AbortController();
     session.finish = () => stop.abort();
     const { signal } = session.controller;
@@ -248,7 +259,11 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
       });
       if (finishCapture(session)) showPreview(file, mode);
     } catch (failure) {
-      captureFailed(session, failure, "Couldn't make the time-lapse. Please try again.");
+      if (failure instanceof Error && failure.message === BLANK_PROOF_VIDEO_ERROR) {
+        if (finishCapture(session)) setBlankRecording(mode);
+      } else {
+        captureFailed(session, failure, "Couldn't make the time-lapse. Please try again.");
+      }
     }
   }
 
@@ -285,7 +300,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft || !previewReady || saveInFlight.current) return;
+    if (!draft || !previewReady || blankRecording || saveInFlight.current) return;
     const data = new FormData(event.currentTarget);
     if (!directUploads) {
       data.set("media", draft.file);
@@ -297,7 +312,9 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
     try {
       const failure = directUploads ? await uploadProof(draft, data) : await saveProof(pactId, data);
       if (!mounted.current) return;
-      if (failure) setError(failure);
+      if (failure === BLANK_PROOF_VIDEO_ERROR && (draft.source === "timelapse" || draft.source === "screen")) {
+        setBlankRecording(draft.source);
+      } else if (failure) setError(failure);
       else onSaved();
     } catch {
       if (mounted.current) setError("Couldn’t confirm the save. Try saving this proof again.");
@@ -326,6 +343,18 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
       <Modal title={`Submit proof · ${pactName}`} close={() => requestDiscard("close")} dismissDisabled={saving}
         dismissOnBackdrop={false} className={largePreview ? "proof-time-lapse-dialog" : undefined}>
         <form onSubmit={submit}>
+          {blankRecording && (
+            <div className="proof-retake">
+              <div role="alert">
+                <strong>Your recording is mostly blank.</strong>
+                <p>{blankRecording === "screen"
+                  ? "Share the tab or window with your work and keep it visible while recording."
+                  : "Keep your work visible in the camera frame while recording."}</p>
+              </div>
+              <button ref={recordAgain} type="button" className="button primary"
+                onClick={() => requestDiscard("refilm")}>Record again</button>
+            </div>
+          )}
           <section className="proof-capture" aria-label="Proof media">
             <input
               ref={gallery}
@@ -419,7 +448,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
           {error && <p className="form-error" role="alert">{error}</p>}
           <div className="modal-actions">
             <button type="button" className="button secondary" disabled={saving} onClick={() => requestDiscard("close")}>Cancel</button>
-            <button className="button primary" type="submit" disabled={!previewReady || saving}>
+            <button className="button primary" type="submit" disabled={!previewReady || Boolean(blankRecording) || saving}>
               <Plus size={17} /> {saving ? "Saving proof…" : "Save proof"}
             </button>
           </div>
@@ -431,7 +460,9 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
           <p>Your recording will be deleted. You’ll need to record it again.</p>
           <div className="modal-actions">
             <button type="button" className="button secondary" autoFocus onClick={() => setDiscardIntent(null)}>Keep recording</button>
-            <button type="button" className="button primary" onClick={() => discard(discardIntent)}>Discard recording</button>
+            <button type="button" className="button primary" onClick={() => discard(discardIntent)}>
+              {discardIntent === "refilm" ? "Discard and record again" : "Discard recording"}
+            </button>
           </div>
         </Modal>
       )}

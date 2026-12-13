@@ -6,7 +6,7 @@ import { PROOF_PHOTO_MAX_BYTES, PROOF_VIDEO_MAX_BYTES } from "../lib/proofs";
 import { saveProof } from "../pacts/actions";
 import { Modal } from "./workspace-ui";
 import {
-  openCamera, recorderMimeType, SCREEN_SECONDS, startVideo, stopStream, submissionId, takePhoto, takeTimeLapse, TIMELAPSE_SECONDS,
+  openCamera, recorderMimeType, stopStream, submissionId, takePhoto, takeTimeLapse, TIMELAPSE_SECONDS,
 } from "./proof-capture-media";
 
 type CameraMode = "photo" | "timelapse";
@@ -42,11 +42,11 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
   useEffect(() => {
     mounted.current = true;
     const hasCamera = typeof navigator.mediaDevices?.getUserMedia === "function";
-    const canRecord = Boolean(recorderMimeType());
+    const canRecord = Boolean(recorderMimeType()) && typeof HTMLCanvasElement.prototype.captureStream === "function" &&
+      typeof createImageBitmap === "function";
     setCapabilities({
       camera: hasCamera,
-      timelapse: hasCamera && canRecord && typeof HTMLCanvasElement.prototype.captureStream === "function" &&
-        typeof createImageBitmap === "function",
+      timelapse: hasCamera && canRecord,
       screen: canRecord && typeof navigator.mediaDevices?.getDisplayMedia === "function",
     });
     return () => {
@@ -77,7 +77,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
     setDraft({ file, url: previewUrl.current, id, video, source });
   }
 
-  function releaseCamera(session: Capture) {
+  function releaseSource(session: Capture) {
     if (session.stream) stopStream(session.stream);
     if (camera.current) camera.current.srcObject = null;
   }
@@ -86,7 +86,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
     if (capture.current !== session) return false;
     capture.current = null;
     session.controller.abort();
-    releaseCamera(session);
+    releaseSource(session);
     setPhase("choose");
     return true;
   }
@@ -125,26 +125,21 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
       if (!track || track.readyState === "ended") throw new Error("No video source is available. Try again.");
       track.addEventListener("ended", () => {
         if (session.finish) session.finish();
-        else captureFailed(session, undefined, "The camera stopped. Open it again or choose a photo.");
+        else captureFailed(session, undefined, mode === "screen"
+          ? "Screen sharing stopped. Start it again or choose a photo."
+          : "The camera stopped. Open it again or choose a photo.");
       }, { once: true, signal });
 
       if (mode === "screen") {
-        const recording = startVideo(new MediaStream([track]), signal);
-        session.finish = () => {
-          recording.stop();
-          releaseCamera(session);
-          setPhase("processing");
-        };
-        const timer = window.setTimeout(session.finish, SCREEN_SECONDS * 1000);
-        const clearTimer = () => window.clearTimeout(timer);
-        signal.addEventListener("abort", clearTimer, { once: true });
-        setPhase("screen");
+        const preview = document.createElement("video");
+        preview.muted = true;
+        preview.playsInline = true;
+        preview.srcObject = stream;
         try {
-          const file = await recording.file;
-          if (finishCapture(session)) showPreview(file, "screen");
+          await preview.play();
+          if (!signal.aborted) await recordTimeLapse(session, preview, "screen");
         } finally {
-          clearTimer();
-          signal.removeEventListener("abort", clearTimer);
+          preview.srcObject = null;
         }
       } else {
         const preview = camera.current;
@@ -199,20 +194,19 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
     }
   }
 
-  async function recordTimeLapse() {
-    const session = capture.current;
-    if (!session || !camera.current) return;
+  async function recordTimeLapse(session: Capture, video: HTMLVideoElement, mode: "timelapse" | "screen") {
     const stop = new AbortController();
     session.finish = () => stop.abort();
     const { signal } = session.controller;
     signal.addEventListener("abort", session.finish, { once: true });
-    setPhase("sampling");
+    setPhase(mode === "screen" ? "screen" : "sampling");
     try {
-      const file = await takeTimeLapse(camera.current, mirrored, signal, stop.signal, () => {
-        releaseCamera(session);
+      const source = mode === "screen" ? "screen" : "camera";
+      const file = await takeTimeLapse(video, source, source === "camera" && mirrored, signal, stop.signal, () => {
+        releaseSource(session);
         setPhase("processing");
       });
-      if (finishCapture(session)) showPreview(file, "timelapse");
+      if (finishCapture(session)) showPreview(file, mode);
     } catch (failure) {
       captureFailed(session, failure, "Couldn't make the time-lapse. Please try again.");
     }
@@ -248,8 +242,8 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
 
   const live = phase === "camera-permission" || phase === "camera" || phase === "timelapse" || phase === "sampling";
   const phaseNote = phase === "camera-permission" || phase === "screen-permission" ? "Waiting for browser permission…"
-    : phase === "screen" ? `Recording without audio · Up to ${SCREEN_SECONDS} seconds`
-      : phase === "sampling" ? `Capturing one frame per second · Up to ${TIMELAPSE_SECONDS / 60} minutes`
+    : phase === "screen" ? `Capturing one screen frame per second · Up to ${TIMELAPSE_SECONDS.screen} seconds`
+      : phase === "sampling" ? `Capturing one frame per second · Up to ${TIMELAPSE_SECONDS.camera / 60} minutes`
         : phase === "processing" ? "Preparing your preview…" : "";
 
   return (
@@ -298,7 +292,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
                 <button type="button" className="button secondary" onClick={() => gallery.current?.click()}><Images size={17} /> Choose photo</button>
                 <button type="button" className="button secondary" disabled={!capabilities.camera} onClick={() => void openCapture("photo")}><Camera size={17} /> Take photo</button>
                 <button type="button" className="button secondary" disabled={!capabilities.timelapse} onClick={() => void openCapture("timelapse")}><Timer size={17} /> Camera time-lapse</button>
-                <button type="button" className="button secondary" disabled={!capabilities.screen} onClick={() => void openCapture("screen")}><Monitor size={17} /> Record screen</button>
+                <button type="button" className="button secondary" disabled={!capabilities.screen} onClick={() => void openCapture("screen")}><Monitor size={17} /> Screen time-lapse</button>
               </div>
               <p className="proof-capture-note">JPEG, PNG or WebP up to 5 MB. Recordings are silent. Screen recording requires a supported desktop browser.</p>
             </>
@@ -321,7 +315,9 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
               <div className="proof-capture-actions">
                 <button type="button" className="button secondary" onClick={() => capture.current && finishCapture(capture.current)}>Cancel capture</button>
                 {phase === "camera" && <button type="button" className="button primary" onClick={() => void capturePhoto()}>Capture photo</button>}
-                {phase === "timelapse" && <button type="button" className="button primary" onClick={() => void recordTimeLapse()}>Start time-lapse</button>}
+                {phase === "timelapse" && <button type="button" className="button primary" onClick={() => {
+                  if (capture.current && camera.current) void recordTimeLapse(capture.current, camera.current, "timelapse");
+                }}>Start time-lapse</button>}
                 {(phase === "sampling" || phase === "screen") && (
                   <button type="button" className="button primary" onClick={() => capture.current?.finish?.()}>Stop recording</button>
                 )}

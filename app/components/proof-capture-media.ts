@@ -1,7 +1,6 @@
 import { PROOF_VIDEO_MAX_BYTES } from "../lib/proofs";
 
-export const SCREEN_SECONDS = 30;
-export const TIMELAPSE_SECONDS = 120;
+export const TIMELAPSE_SECONDS = { camera: 120, screen: 30 };
 const TIMELAPSE_FRAME_MS = 125;
 
 export function submissionId() {
@@ -38,16 +37,16 @@ export async function openCamera(choices: MediaTrackConstraints[], signal: Abort
   }
 }
 
-function drawCameraFrame(context: CanvasRenderingContext2D, video: HTMLVideoElement, mirrored: boolean) {
+function drawVideoFrame(context: CanvasRenderingContext2D, video: HTMLVideoElement, mirrored: boolean) {
   const { width, height } = context.canvas;
   context.setTransform(mirrored ? -1 : 1, 0, 0, 1, mirrored ? width : 0, 0);
   context.drawImage(video, 0, 0, width, height);
   context.resetTransform();
 }
 
-function captureCanvas(video: HTMLVideoElement, maxEdge: number) {
+function captureCanvas(video: HTMLVideoElement, maxEdge: number, source = "camera") {
   if (!video.videoWidth || !video.videoHeight || video.readyState < 2)
-    throw new Error("The camera is still getting ready. Try again in a moment.");
+    throw new Error(`The ${source} is still getting ready. Try again in a moment.`);
   const scale = Math.min(1, maxEdge / Math.max(video.videoWidth, video.videoHeight));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(2, Math.floor(video.videoWidth * scale / 2) * 2);
@@ -68,7 +67,7 @@ function jpeg(canvas: HTMLCanvasElement) {
 
 export async function takePhoto(video: HTMLVideoElement, mirrored: boolean) {
   const { canvas, context } = captureCanvas(video, 1600);
-  drawCameraFrame(context, video, mirrored);
+  drawVideoFrame(context, video, mirrored);
   return new File([await jpeg(canvas)], "camera-proof.jpg", { type: "image/jpeg" });
 }
 
@@ -85,10 +84,24 @@ function wait(milliseconds: number, signal: AbortSignal) {
   });
 }
 
-export function startVideo(stream: MediaStream, signal: AbortSignal) {
+function waitForVisiblePage(signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    if (!document.hidden || signal.aborted) return resolve();
+    document.addEventListener("visibilitychange", finish);
+    signal.addEventListener("abort", finish, { once: true });
+    function finish() {
+      if (document.hidden && !signal.aborted) return;
+      document.removeEventListener("visibilitychange", finish);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    }
+  });
+}
+
+function startVideo(stream: MediaStream, signal: AbortSignal, videoBitsPerSecond: number) {
   const mimeType = recorderMimeType();
   if (!mimeType) throw new Error("Video recording is unavailable in this browser. Try a photo.");
-  const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 1_800_000 });
+  const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond });
   const type = mimeType.split(";")[0];
   const chunks: Blob[] = [];
   let bytes = 0;
@@ -128,27 +141,32 @@ export function startVideo(stream: MediaStream, signal: AbortSignal) {
 
 export async function takeTimeLapse(
   video: HTMLVideoElement,
+  source: keyof typeof TIMELAPSE_SECONDS,
   mirrored: boolean,
   signal: AbortSignal,
   stopSampling: AbortSignal,
   onProcessing: () => void,
 ) {
-  const { canvas, context } = captureCanvas(video, 640);
+  const screen = source === "screen";
+  const seconds = TIMELAPSE_SECONDS[source];
+  const { canvas, context } = captureCanvas(video, screen ? 1280 : 640, screen ? "shared screen" : "camera");
   const frames: Blob[] = [];
   const started = performance.now();
-  while (!stopSampling.aborted && performance.now() - started < TIMELAPSE_SECONDS * 1000 && frames.length < TIMELAPSE_SECONDS) {
-    drawCameraFrame(context, video, mirrored);
+  while (!stopSampling.aborted && performance.now() - started < seconds * 1000 && frames.length < seconds) {
+    drawVideoFrame(context, video, mirrored);
     frames.push(await jpeg(canvas));
     await wait(1000, stopSampling);
   }
   signal.throwIfAborted();
-  if (frames.length < 2) throw new Error("Let the camera capture at least two frames to make a time-lapse.");
+  if (frames.length < 2) throw new Error("Record for at least two seconds to make a time-lapse.");
   onProcessing();
 
-  // Record sampled frames on a faster timeline, yielding between frames for the canvas stream.
+  // A hidden tab can throttle the canvas stream and stretch the output timeline.
+  await waitForVisiblePage(signal);
+  signal.throwIfAborted();
   const stream = canvas.captureStream(24);
   try {
-    const recording = startVideo(stream, signal);
+    const recording = startVideo(stream, signal, screen ? 1_100_000 : 650_000);
     const draw = async () => {
       for (const frame of frames) {
         signal.throwIfAborted();

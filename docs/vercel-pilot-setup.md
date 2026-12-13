@@ -37,7 +37,7 @@ Load `ANTE_MIGRATION_DATABASE_URL` into your shell from the preview database pro
 
 ## Prepare private proof storage
 
-The combined local build passed 21 regression tests. In Chrome with simulated S3, a 4.8 MB photo and the current camera and full-HD screen time-lapses uploaded directly, and a second pact account played and sought within the saved screen clip. Lost responses were retried with the same submission ID. Migration 006 is recorded in both the local app database and Preview Neon.
+The combined local build passed 21 regression tests. In Chrome with simulated S3, a 4.8 MB photo and the current camera and full-HD screen time-lapses uploaded directly, and a second pact account played and sought within the saved screen clip. Lost responses were retried with the same submission ID. Preview Neon records migrations through 007. A repeat migration run confirmed the cleanup column, index, and ledger.
 
 The [stable protected S3 Preview](https://ante-preview-waynezhao25s-projects.vercel.app/) requires Vercel sign-in at both the home page and the Google callback. Repoint the Preview alias explicitly after a new deployment. The upload CORS rule includes the stable hostname. The `ante-vercel-preview-s3` role trusts only Ante Preview. Its sole permission policy grants `s3:GetObject` and `s3:PutObject` under `proofs/` in `s3-ante-bucket`. The bucket has all four Block Public Access settings enabled, ACLs disabled, default encryption, and a non-public policy. The policy requires create-only writes from the Preview role. An unsigned bucket listing returned `403`. S3 accepted upload requests from the exact Preview origin and rejected an unrelated origin.
 
@@ -48,8 +48,31 @@ This deployment sets `AWS_ROLE_ARN`, `ANTE_S3_BUCKET` and `ANTE_S3_REGION` as Pr
 1. Keep S3 Block Public Access enabled. Give the Preview IAM role object read and write permissions only for `proofs/*`. The role uses Vercel OIDC to obtain temporary credentials. [Vercel OIDC for AWS](https://vercel.com/docs/oidc/aws)
 2. Enforce conditional writes on the proof prefix. Require `If-None-Match: *` for those uploads. The app signs the header, file size, and content type and sends the browser a link valid for at most five minutes. [S3 conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html)
 3. Add the protected Preview origin to the bucket CORS rule. Allow `PUT` with the `Content-Type` and `If-None-Match` headers. Verify the rule for the address used by the deployment under test. Recheck it when using a new generated hostname. [S3 preflight checks](https://docs.aws.amazon.com/AmazonS3/latest/userguide/testing-cors.html)
-4. Apply migration 006 before deploying the S3-backed build. Test one new photo and video, including playback from a second pact account and denied access from an outsider. The app issues read links valid for 60 seconds. S3-backed proof uses peer review for the pilot.
-5. Review expired upload reservations with a separate operator role. Check each key against accepted `proof_media` records before removing an unreferenced object. An upload started before expiration can complete afterward. Recheck expired keys on a later pass to catch late arrivals.
+4. Apply migrations through 007 before deploying the S3-backed build. Test one new photo and video, including playback from a second pact account and denied access from an outsider. The app issues read links valid for 60 seconds. S3-backed proof uses peer review for the pilot.
+
+## Clean up abandoned proof uploads
+
+An upload can reach S3 before a user finishes saving it. The cleanup command claims only expired reservations whose object key has no saved `proof_media` reference. It waits 15 minutes past reservation expiry, checks up to 100 rows per pass, and makes claimed keys eligible again after one hour. This lets later passes retry failed deletions and catch PUT requests that finish late. The expired reservation stays in PostgreSQL so the old submission ID cannot create a fresh reservation. [S3 presigned URL expiry](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html)
+
+Apply migration 007 to the database paired with the proof bucket before deploying this version of Ante or running the cleanup command. Load its direct connection URL as `ANTE_PROOF_CLEANUP_DATABASE_URL`. Inspect the count without AWS credentials or database writes.
+
+```sh
+npm run proofs:cleanup
+```
+
+For object deletion, use AWS CLI v2 and a named AWS profile assuming the `ante-preview-proof-cleanup` role in the bucket owner's account. Limit the role's trust policy to the operator principal. Give it `s3:GetBucketVersioning` on `arn:aws:s3:::s3-ante-bucket` and `s3:DeleteObject` on `arn:aws:s3:::s3-ante-bucket/proofs/*`. The web app uses its separate OIDC role to read and create proof objects. Match the AWS bucket to the Preview database before running the command. [S3 delete permissions and versioning](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html)
+
+```sh
+export ANTE_PROOF_CLEANUP_BUCKET=s3-ante-bucket
+export ANTE_PROOF_CLEANUP_REGION=us-east-2
+export ANTE_PROOF_CLEANUP_BUCKET_OWNER="YOUR_AWS_ACCOUNT_ID"
+export ANTE_PROOF_CLEANUP_AWS_PROFILE="YOUR_CLEANUP_PROFILE"
+npm run proofs:cleanup -- --apply
+```
+
+Replace the two placeholders with your account ID and AWS profile. The command checks the assumed role, bucket owner, and versioning state before claiming anything. It requires a bucket that has never had versioning enabled because a normal delete in a versioned bucket can retain older bytes. Run an hourly pass to catch late arrivals. If a pass claims the full batch of 100, additional passes can process the waiting reservations sooner. [S3 multi-object delete](https://docs.aws.amazon.com/cli/latest/reference/s3api/delete-objects.html)
+
+The hosted rollout verified the dedicated cleanup role by giving its test session permission to delete exactly one synthetic object key. The dry run made zero changes. Cleanup used a disposable local PostgreSQL schema, deleted that object from S3, preserved the four controls, and left zero eligible reservations for the next dry run.
 
 ## Verify the hosted flow
 

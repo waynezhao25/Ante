@@ -29,19 +29,30 @@ function withSubmission<T>(sql: Pool, submission: Submission, use: (client: Pool
   }, sql);
 }
 
-async function checkSubmission(client: PoolClient, submission: Submission): Promise<UploadState> {
+type CheckedUploadState = Exclude<UploadState, { status: "pending" }>
+  | { status: "pending"; upload: ProofUpload; acceptedAt: number };
+
+async function checkSubmission(client: PoolClient, submission: Submission): Promise<CheckedUploadState> {
   const values = submissionValues(submission);
   const member = await client.query("SELECT 1 FROM members WHERE pact=$1 AND user_id=$2 FOR SHARE", values.slice(0, 2));
   if (!member.rowCount) return { status: "denied" };
   const proof = await client.query("SELECT 1 FROM proofs WHERE pact=$1 AND author=$2 AND submission_id=$3", [...values]);
   if (proof.rowCount) return { status: "saved" };
-  const { rows: [upload] } = await client.query<ProofUpload>(`
-    SELECT object_key, expected_type, expected_size, expires_at FROM proof_uploads
-    WHERE pact=$1 AND author=$2 AND submission_id=$3 FOR UPDATE
+  const { rows: [row] } = await client.query<ProofUpload & { expired: boolean; checked_at: Date }>(`
+    WITH locked AS MATERIALIZED (
+      SELECT object_key, expected_type, expected_size, expires_at, cleanup_after FROM proof_uploads
+      WHERE pact=$1 AND author=$2 AND submission_id=$3 FOR UPDATE
+    ), checked AS MATERIALIZED (
+      SELECT locked.*, clock_timestamp() AS checked_at FROM locked
+    )
+    SELECT object_key, expected_type, expected_size, expires_at, checked_at,
+      cleanup_after IS NOT NULL OR checked_at >= expires_at AS expired
+    FROM checked
   `, [...values]);
-  if (!upload) return { status: "missing" };
-  if (upload.expires_at.getTime() <= Date.now()) return { status: "expired" };
-  return { status: "pending", upload };
+  if (!row) return { status: "missing" };
+  const { expired, checked_at, ...upload } = row;
+  if (expired) return { status: "expired" };
+  return { status: "pending", upload, acceptedAt: checked_at.getTime() };
 }
 
 export function reserveProofUpload(sql: Pool, submission: Submission, type: ProofContentType, size: number) {
@@ -49,6 +60,7 @@ export function reserveProofUpload(sql: Pool, submission: Submission, type: Proo
     const state = await checkSubmission(client, submission);
     if (state.status === "pending" && (state.upload.expected_size !== size || state.upload.expected_type !== type))
       return { status: "different" };
+    if (state.status === "pending") return { status: "pending", upload: state.upload };
     if (state.status !== "missing") return state;
     const { rows: [upload] } = await client.query<ProofUpload>(`
       INSERT INTO proof_uploads (pact, author, submission_id, object_key, expected_type, expected_size, expires_at)
@@ -60,7 +72,10 @@ export function reserveProofUpload(sql: Pool, submission: Submission, type: Proo
 }
 
 export function findProofUpload(sql: Pool, submission: Submission) {
-  return withSubmission(sql, submission, (client) => checkSubmission(client, submission));
+  return withSubmission<UploadState>(sql, submission, async (client) => {
+    const state = await checkSubmission(client, submission);
+    return state.status === "pending" ? { status: "pending", upload: state.upload } : state;
+  });
 }
 
 export function finishProofUpload(sql: Pool, submission: Submission, fields: ProofFields, verified: ProofUpload) {
@@ -71,11 +86,9 @@ export function finishProofUpload(sql: Pool, submission: Submission, fields: Pro
         state.upload.expected_size !== verified.expected_size || state.upload.expected_type !== verified.expected_type)
       return { status: "different" };
 
-    const acceptedAt = Date.now();
-    if (state.upload.expires_at.getTime() <= acceptedAt) return { status: "expired" };
     const { member } = await storeCapturedProof(client, submission.pactId, submission.authorId, {
       ...fields, objectKey: verified.object_key, contentType: verified.expected_type,
-    }, acceptedAt);
+    }, state.acceptedAt);
     if (!member) return { status: "denied" };
 
     await client.query("DELETE FROM proof_uploads WHERE pact=$1 AND author=$2 AND submission_id=$3", [...submissionValues(submission)]);

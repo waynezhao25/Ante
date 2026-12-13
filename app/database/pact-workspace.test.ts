@@ -7,6 +7,7 @@ import { resolveGoogleAccount } from "./google-accounts";
 import { readPactWorkspace } from "./pact-workspace";
 import { loadPendingProofAnalysis, readProofMedia, resolveProofAnalysis, storeCapturedProof } from "./proof-media";
 import { findProofUpload, finishProofUpload, reserveProofUpload } from "./proof-uploads";
+import { claimExpiredProofUploads, countExpiredProofUploads } from "./proof-upload-cleanup.mjs";
 import { storeProofClarification, storeProofReview } from "./proof-reviews";
 import { db } from "./postgres";
 import { readMemberProfile, readOwnProfile, readProfilePhoto, updateProfileDetails, upsertProfile } from "./profiles";
@@ -49,6 +50,7 @@ async function pilot(t: TestContext) {
   await sql.query(await readFile("app/database/migrations/004-profile-posts.sql", "utf8"));
   await sql.query(await readFile("app/database/migrations/005-pact-rules.sql", "utf8"));
   await sql.query(await readFile("app/database/migrations/006-proof-objects.sql", "utf8"));
+  await sql.query(await readFile("app/database/migrations/007-proof-upload-cleanup.sql", "utf8"));
   return { sql, connectionString: scoped.href };
 }
 
@@ -398,4 +400,79 @@ test("finalizes one hosted proof across retries and preserves playback visibilit
   const abandonedFields = { ...fields, submissionId: abandoned.submissionId };
   assert.equal((await finishProofUpload(sql, abandoned, abandonedFields, pending.upload)).status, "expired");
   assert.equal((await reserveProofUpload(sql, abandoned, "image/png", 64)).status, "expired");
+});
+
+test("proof cleanup skips locked and referenced objects and reclaims expired keys for late PUTs", { skip }, async (t) => {
+  const { sql } = await pilot(t);
+  const submission = { pactId: 1, authorId: 10, submissionId: randomUUID() };
+  const pending = await reserveProofUpload(sql, submission, "image/png", 64);
+  if (pending.status !== "pending") assert.fail("Expected a pending upload.");
+  const key = pending.upload.object_key;
+  await sql.query("UPDATE proof_uploads SET expires_at=clock_timestamp() - interval '1 minute'");
+  assert.equal(await countExpiredProofUploads(sql), 0);
+  await sql.query("UPDATE proof_uploads SET expires_at=clock_timestamp() - interval '16 minutes'");
+
+  const lock = await sql.connect();
+  try {
+    await lock.query("BEGIN");
+    await lock.query("SELECT object_key FROM proof_uploads WHERE object_key=$1 FOR UPDATE", [key]);
+    assert.equal(await countExpiredProofUploads(sql), 1);
+    assert.deepEqual(await claimExpiredProofUploads(sql), []);
+  } finally {
+    try {
+      await lock.query("ROLLBACK");
+    } finally {
+      lock.release();
+    }
+  }
+
+  const fields = { submissionId: submission.submissionId, title: "Expired upload", explanation: "" };
+  const [finalized, firstWorker, secondWorker] = await Promise.all([
+    finishProofUpload(sql, submission, fields, pending.upload),
+    claimExpiredProofUploads(sql),
+    claimExpiredProofUploads(sql),
+  ]);
+  const retry = await claimExpiredProofUploads(sql);
+  assert.equal(finalized.status, "expired");
+  assert.deepEqual([...firstWorker, ...secondWorker, ...retry], [{ object_key: key }]);
+  assert.equal(await countExpiredProofUploads(sql), 0);
+  assert.equal((await sql.query("SELECT * FROM proofs")).rowCount, 0);
+
+  await sql.query("UPDATE proof_uploads SET expires_at=clock_timestamp() + interval '1 minute'");
+  assert.equal((await finishProofUpload(sql, submission, fields, pending.upload)).status, "expired");
+  await sql.query(`
+    UPDATE proof_uploads
+    SET expires_at=clock_timestamp() - interval '16 minutes', cleanup_after=clock_timestamp() - interval '1 second'
+  `);
+  assert.deepEqual(await claimExpiredProofUploads(sql), [{ object_key: key }]);
+  await sql.query("UPDATE proof_uploads SET cleanup_after=clock_timestamp() - interval '1 second'");
+  await storeCapturedProof(sql, submission.pactId, submission.authorId,
+    { ...fields, objectKey: key, contentType: "image/png" }, Date.now());
+  assert.equal(await countExpiredProofUploads(sql), 0);
+  assert.deepEqual(await claimExpiredProofUploads(sql), []);
+
+  const second = await reserveProofUpload(sql, { ...submission, submissionId: randomUUID() }, "image/png", 64);
+  if (second.status !== "pending") assert.fail("Expected a pending upload.");
+  await sql.query("UPDATE proof_uploads SET expires_at=clock_timestamp() - interval '15 minutes' WHERE object_key=$1", [second.upload.object_key]);
+  assert.equal(await countExpiredProofUploads(sql, 1), 1);
+  assert.deepEqual(await claimExpiredProofUploads(sql, 1), [{ object_key: second.upload.object_key }]);
+});
+
+test("proof cleanup can claim a newer expired reservation ahead of an older recurring recheck", { skip }, async (t) => {
+  const { sql } = await pilot(t);
+  const submission = { pactId: 1, authorId: 10, submissionId: randomUUID() };
+  const older = await reserveProofUpload(sql, submission, "image/png", 64);
+  const newer = await reserveProofUpload(sql, { ...submission, submissionId: randomUUID() }, "image/png", 64);
+  if (older.status !== "pending" || newer.status !== "pending") assert.fail("Expected two pending uploads.");
+  await sql.query(`
+    UPDATE proof_uploads
+    SET expires_at=clock_timestamp() - interval '2 hours', cleanup_after=clock_timestamp() - interval '1 second'
+    WHERE object_key=$1
+  `, [older.upload.object_key]);
+  await sql.query(`
+    UPDATE proof_uploads SET expires_at=clock_timestamp() - interval '16 minutes' WHERE object_key=$1
+  `, [newer.upload.object_key]);
+  assert.equal(await countExpiredProofUploads(sql), 2);
+  assert.deepEqual(await claimExpiredProofUploads(sql, 1), [{ object_key: newer.upload.object_key }]);
+  assert.deepEqual(await claimExpiredProofUploads(sql, 1), [{ object_key: older.upload.object_key }]);
 });

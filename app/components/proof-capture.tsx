@@ -317,8 +317,8 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
   const largePreview = phase === "timelapse" || phase === "sampling" || draft?.source === "timelapse";
   const elapsed = `${Math.floor(elapsedSeconds / 60)}:${String(elapsedSeconds % 60).padStart(2, "0")}`;
   const phaseNote = phase === "camera-permission" || phase === "screen-permission" ? "Waiting for browser permission…"
-    : phase === "screen" ? `Capturing one screen frame per second · Up to ${TIMELAPSE_SECONDS.screen} seconds`
-      : phase === "sampling" ? `Capturing one frame per second · Up to ${TIMELAPSE_SECONDS.camera / 60} minutes`
+    : phase === "screen" ? `Capturing screen time-lapse · Up to ${TIMELAPSE_SECONDS.screen} seconds`
+      : phase === "sampling" ? `Recording time-lapse · Up to ${TIMELAPSE_SECONDS.camera / 60} minutes`
         : phase === "processing" ? "Preparing your preview…" : "";
 
   return (

@@ -2,8 +2,11 @@ import { PROOF_VIDEO_MAX_BYTES } from "../lib/proofs";
 
 export const TIMELAPSE_SECONDS = { camera: 120, screen: 30 };
 export const TIMELAPSE_RESOLUTION = { width: { ideal: 1920 }, height: { ideal: 1080 } };
-const TIMELAPSE_FRAME_MS = 125;
-const TIMELAPSE_VIDEO_BITRATE = 2_000_000;
+const TIMELAPSE_PLAYBACK_FPS = 30;
+const TIMELAPSE_FRAME_MS = 1000 / TIMELAPSE_PLAYBACK_FPS;
+const TIMELAPSE_CAPTURE_MS = TIMELAPSE_FRAME_MS * 8;
+const TIMELAPSE_VIDEO_BITRATE = 4_000_000;
+const TIMELAPSE_JPEG_BUFFER_BYTES = 48 * 1024 * 1024;
 const cameraTimeLapseConstraints = {
   ...TIMELAPSE_RESOLUTION,
   resizeMode: { ideal: "none" },
@@ -154,7 +157,7 @@ function startVideo(stream: MediaStream, signal: AbortSignal, videoBitsPerSecond
 async function prepareTimeLapseEncoder(canvas: HTMLCanvasElement, contentHint: "detail" | "text") {
   const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, WebMOutputFormat, getFirstEncodableVideoCodec } =
     await import("mediabunny");
-  const frameRate = 1000 / TIMELAPSE_FRAME_MS;
+  const frameRate = TIMELAPSE_PLAYBACK_FPS;
   const bitrate = TIMELAPSE_VIDEO_BITRATE;
   const codec = await getFirstEncodableVideoCodec(["avc", "vp9", "vp8"], {
     width: canvas.width, height: canvas.height, frameRate, bitrate,
@@ -181,17 +184,27 @@ export async function takeTimeLapse(
   const seconds = TIMELAPSE_SECONDS[source];
   const contentHint = screen ? "text" : "detail";
   const { canvas, context } = captureCanvas(video, TIMELAPSE_RESOLUTION.width.ideal, screen ? "shared screen" : "camera");
-  async function sampleFrames(append: (index: number) => Promise<void>) {
+  async function sampleFrames(append: (index: number, slot: number) => Promise<number | void>) {
     const started = performance.now();
+    const deadline = started + seconds * 1000;
     let count = 0;
-    while (!stopSampling.aborted && performance.now() - started < seconds * 1000 && count < seconds) {
+    let slot = 0;
+    let stride = 1;
+    while (!stopSampling.aborted && performance.now() < deadline) {
       drawVideoFrame(context, video, mirrored);
-      await append(count);
+      stride = (await append(count, slot)) ?? stride;
       count++;
-      await wait(1000, stopSampling);
+
+      // Keep the original cadence even if encoding a frame took longer than expected.
+      const nextSlot = Math.max(slot + 1, Math.ceil((performance.now() - started) / TIMELAPSE_CAPTURE_MS));
+      slot = Math.ceil(nextSlot / stride) * stride;
+      const nextCapture = Math.min(deadline, started + slot * TIMELAPSE_CAPTURE_MS);
+      await wait(Math.ceil(nextCapture - performance.now()), stopSampling);
     }
     signal.throwIfAborted();
-    if (count < 2) throw new Error("Record for at least two seconds to make a time-lapse.");
+    if (count < 2 || performance.now() - started < 2000) {
+      throw new Error("Record for at least two seconds to make a time-lapse.");
+    }
     onProcessing();
   }
 
@@ -215,30 +228,46 @@ export async function takeTimeLapse(
     }
   }
 
-  const frames: Blob[] = [];
-  await sampleFrames(async () => {
-    frames.push(await jpeg(canvas, 0.98));
+  let frames: { slot: number; image: Blob }[] = [];
+  let bufferedBytes = 0;
+  let stride = 1;
+  await sampleFrames(async (_, slot) => {
+    const image = await jpeg(canvas, 0.98);
+    frames.push({ slot, image });
+    bufferedBytes += image.size;
+    // Thin the entire recording evenly if the browser has to buffer decoded frames as JPEGs.
+    while (bufferedBytes > TIMELAPSE_JPEG_BUFFER_BYTES && frames.length > 1) {
+      stride *= 2;
+      frames = frames.filter((frame) => frame.slot % stride === 0);
+      bufferedBytes = frames.reduce((total, frame) => total + frame.image.size, 0);
+    }
+    return stride;
   });
 
   // A hidden tab can throttle the canvas stream and stretch the output timeline.
   await waitForVisiblePage(signal);
   signal.throwIfAborted();
-  const stream = canvas.captureStream(24);
+  const stream = canvas.captureStream(TIMELAPSE_PLAYBACK_FPS);
   try {
-    const [track] = stream.getVideoTracks();
+    const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack | undefined;
     if (track && "contentHint" in track) track.contentHint = contentHint;
     const recording = startVideo(stream, signal, TIMELAPSE_VIDEO_BITRATE);
     const draw = async () => {
-      for (const frame of frames) {
+      const started = performance.now();
+      for (const [index, frame] of frames.entries()) {
         signal.throwIfAborted();
-        const image = await createImageBitmap(frame);
+        const image = await createImageBitmap(frame.image);
         try {
+          const when = started + index * TIMELAPSE_FRAME_MS;
+          if (when > performance.now()) await wait(Math.ceil(when - performance.now()), signal);
+          signal.throwIfAborted();
           context.drawImage(image, 0, 0);
+          track?.requestFrame?.();
         } finally {
           image.close();
         }
-        await wait(TIMELAPSE_FRAME_MS, signal);
       }
+      await wait(TIMELAPSE_FRAME_MS, signal);
       recording.stop();
     };
     const [file] = await Promise.all([recording.file, draw()]);

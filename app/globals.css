@@ -1253,6 +1253,20 @@ dialog::backdrop {
   border-radius: var(--radius-sm);
 }
 .google-signin-button img { display: block; }
+.google-signup-button {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding-inline: 12px;
+  border: 1px solid #747775;
+  border-radius: 4px;
+  color: #1f1f1f;
+  background: #fff;
+  font: 500 14px/20px "Google Sans", Roboto, Arial, sans-serif;
+}
+.google-signup-button img { object-fit: contain; }
 
 .account-shell:has(.onboarding) {
   max-width: 1160px;

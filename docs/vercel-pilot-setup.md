@@ -14,13 +14,13 @@ The [protected PostgreSQL preview](https://ante-plmweo57s-waynezhao25s-projects.
 |---|---|
 | `DATABASE_URL` | Hosted PostgreSQL connection URL with the provider’s TLS settings |
 | `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` | Credentials for the hosted web OAuth client, when testing Google sign-in |
-| `GOOGLE_REDIRECT_URI` | `https://<stable-test-host>/account/google/callback` for the test host. Register the exact same URL in Google Cloud. [Google redirect URI rules](https://developers.google.com/identity/openid-connect/openid-connect) |
+| `GOOGLE_REDIRECT_URI` | `https://ante-preview-waynezhao25s-projects.vercel.app/account/google/callback`. Add this exact authorized redirect URI in Google Cloud. [Google redirect URI rules](https://developers.google.com/identity/openid-connect/openid-connect) |
 | `ANTE_PROOF_AI_ENABLED` | `0` for the peer-review test |
 | `AWS_ROLE_ARN` | ARN of the IAM role that trusts the Ante Vercel Preview identity |
 | `ANTE_S3_BUCKET` | `s3-ante-bucket` |
 | `ANTE_S3_REGION` | `us-east-2` |
 
-Email sign-up works with `DATABASE_URL` alone. Use a stable HTTPS hostname for Google sign-in so the callback matches across deployments. Keep database and OAuth secrets in the provider’s settings or your local secret manager.
+Email sign-up works with `DATABASE_URL` alone. Open the [stable protected Preview](https://ante-preview-waynezhao25s-projects.vercel.app/) before starting Google sign-in so the host-only state cookie reaches the callback. The three Google variables are set for Preview. Google accepts the stable callback configured in the existing web client. The Create account form offers Sign up with Google for new accounts. Existing email-and-password accounts can link Google from My pacts after signing in. Retain the localhost callback for development. Keep database and OAuth secrets in the provider’s settings or your local secret manager.
 
 Preview variables apply to a new Preview deployment. The initial Production-labeled deployment keeps its own environment. Before inviting users, size the database connection limit for the number of app instances and verify that a backup can be restored into a separate database.
 
@@ -39,7 +39,7 @@ Load `ANTE_MIGRATION_DATABASE_URL` into your shell from the preview database pro
 
 The combined local build passed 21 regression tests. In Chrome with simulated S3, a 4.8 MB photo and the current camera and full-HD screen time-lapses uploaded directly, and a second pact account played and sought within the saved screen clip. Lost responses were retried with the same submission ID. Migration 006 is recorded in both the local app database and Preview Neon.
 
-The [protected S3 Preview](https://ante-bwyo3uicb-waynezhao25s-projects.vercel.app/) requires Vercel sign-in. The `ante-vercel-preview-s3` role trusts only Ante Preview. Its sole permission policy grants `s3:GetObject` and `s3:PutObject` under `proofs/` in `s3-ante-bucket`. The bucket has all four Block Public Access settings enabled, ACLs disabled, default encryption, and a non-public policy. The policy requires create-only writes from the Preview role. An unsigned bucket listing returned `403`. S3 accepted upload requests from the exact Preview origin and rejected an unrelated origin.
+The [stable protected S3 Preview](https://ante-preview-waynezhao25s-projects.vercel.app/) requires Vercel sign-in at both the home page and the Google callback. Repoint the Preview alias explicitly after a new deployment. The upload CORS rule includes the stable hostname. The `ante-vercel-preview-s3` role trusts only Ante Preview. Its sole permission policy grants `s3:GetObject` and `s3:PutObject` under `proofs/` in `s3-ante-bucket`. The bucket has all four Block Public Access settings enabled, ACLs disabled, default encryption, and a non-public policy. The policy requires create-only writes from the Preview role. An unsigned bucket listing returned `403`. S3 accepted upload requests from the exact Preview origin and rejected an unrelated origin.
 
 The hosted Chrome check used synthetic accounts. A 4.8 MB photo and a 1920 × 1080 screen time-lapse went directly to S3, and Ante received metadata-sized requests. A second pact member opened the photo, played the video, and sought within it. S3 returned partial video bytes on a range request, rejected an unsigned read, and prevented reuse of the original upload link to overwrite the photo. An account outside the pact received `404` from the original proof URL.
 
@@ -52,6 +52,8 @@ This deployment sets `AWS_ROLE_ARN`, `ANTE_S3_BUCKET` and `ANTE_S3_REGION` as Pr
 5. Review expired upload reservations with a separate operator role. Check each key against accepted `proof_media` records before removing an unreferenced object. An upload started before expiration can complete afterward. Recheck expired keys on a later pass to catch late arrivals.
 
 ## Verify the hosted flow
+
+Google sign-in appeared on the sign-in and signup forms. Ante sent the exact stable callback with state, a nonce, and S256 PKCE. The callback rejected the wrong state and replay and returned a canceled attempt to signup with its invite context. The Google authorization server accepts the registered Preview callback. A real Google sign-up with a previously unused email and physical-phone capture remain pilot checks.
 
 A proof posted to a profile starts **Private**. Setting the profile post to **Public** lets a visitor outside the pact view the same attachment through Ante without changing the S3 permissions. Ante checks the post visibility before issuing a signed playback URL. Pact membership still controls access to the original proof, and the profile view omits the pact name for outsiders. [S3 presigned URLs](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html)
 

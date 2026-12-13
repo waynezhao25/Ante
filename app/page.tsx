@@ -7,6 +7,7 @@ import { isInviteToken } from "./account/navigation";
 import Invite from "./account/invite";
 import { startGoogle } from "./account/google/actions";
 import { googleSettings } from "./account/google/provider";
+import googleLogo from "./account/google/google-g.png";
 import googleSignInButton from "./account/google/sign-in-button.png";
 
 export default async function Home({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}) {
@@ -33,6 +34,20 @@ export default async function Home({searchParams}:{searchParams:Promise<Record<s
   if(flow) context.set("flow",flow);
   if(token) context.set("invite",token);
   const contextFields=<><input type="hidden" name="flow" value={flow}/><input type="hidden" name="invite" value={token}/></>;
+  const googleForm = googleEnabled && <form action={startGoogle}>
+    {contextFields}
+    <input type="hidden" name="mode" value={signin ? "signin" : "signup"} />
+    {signin ? (
+      <button type="submit" className="google-signin-button">
+        <Image src={googleSignInButton} alt="Sign in with Google" width={180} height={40} unoptimized />
+      </button>
+    ) : (
+      <button type="submit" className="google-signup-button">
+        <Image src={googleLogo} alt="" width={18} height={18} unoptimized />
+        Sign up with Google
+      </button>
+    )}
+  </form>;
   const choices=<div className="account-actions"><a className="button primary" href="/?flow=create">Create a pact</a><a className="button secondary" href="/?flow=join">Join a pact</a></div>;
   return <main className="account-shell">
     <header><Brand />
@@ -42,19 +57,14 @@ export default async function Home({searchParams}:{searchParams:Promise<Record<s
     !user && (flow || signin || params.mode==="signup") ? <>
       <h1>{signin ? "Sign in" : "Create your account"}</h1>
       <p>{invited ? `Your invitation to ${invited.activity} will be ready after you sign in.` : flow==="create" ? "Next, choose your pact settings." : flow==="join" ? "Next, enter your friend’s four-digit invite code." : "Access your pacts."}</p>
+      {!signin && googleForm}
       <form action={authenticate}>{contextFields}<input type="hidden" name="mode" value={signin?"signin":"signup"}/>
         <label>Email<input name="email" type="email" autoComplete="email" required maxLength={254}/></label>
         <label>Password<input name="password" type="password" autoComplete={signin?"current-password":"new-password"} required minLength={10} maxLength={128}/></label>
         {!signin && <small>Use at least 10 characters.</small>}
         <button className="button primary">{signin?"Sign in":"Create account"}</button>
       </form>
-      {googleEnabled && <form action={startGoogle}>
-        {contextFields}
-        <input type="hidden" name="mode" value={signin ? "signin" : "signup"} />
-        <button type="submit" className="google-signin-button">
-          <Image src={googleSignInButton} alt="Sign in with Google" width={180} height={40} unoptimized />
-        </button>
-      </form>}
+      {signin && googleForm}
       <a href={`/?${context}&mode=${signin?"signup":"signin"}`}>{signin?"Create an account":"Already have an account? Sign in"}</a>
     </> : !user ? <section className="onboarding">
       <div className="onboarding-copy">

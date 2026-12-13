@@ -12,7 +12,8 @@
 
 - [x] Use AWS S3 for hosted photo and video proof. Use `s3-ante-bucket` for the private pilot in US East (Ohio), `us-east-2`. Configure the S3 client for that bucket region. [AWS project regions](https://docs.aws.amazon.com/accounts/latest/reference/project-regions.html)
 - [ ] Confirm the AWS account for Ante and review expected storage, request, and data transfer charges before provisioning. Local schema and test work can begin independently. [Amazon S3 pricing](https://aws.amazon.com/s3/pricing/)
-- [ ] **Owner** — Choose a stable protected HTTPS hostname and who can enter the Preview. Use it for storage CORS and Google sign-in. The existing deployment URL can support a temporary email-only test. Verify protection in a fresh browser on the chosen host.
+- [x] Assign the [stable protected Preview](https://ante-preview-waynezhao25s-projects.vercel.app/) and verify Vercel Authentication, S3 CORS and the Google callback host.
+- [ ] **Owner** — Approve who should be invited to the protected Preview.
 - [ ] **Owner** — Agree on playback expiry (suggest 60 seconds for new requests), how long to keep proof and backups, and who handles deletion requests. A signed link grants access until it expires. A download already in progress may complete. [S3 signed link expiration](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html)
 
 ## 2. Preserve existing data and prepare the database
@@ -45,7 +46,9 @@ The [protected S3 Preview](https://ante-bwyo3uicb-waynezhao25s-projects.vercel.a
 - [x] Verify the AWS identity and role scope, blocked public access, and exact-origin CORS. Test real S3 upload, authorized playback, a byte-range request, and outsider denial on the protected deployment.
 
 - [ ] Add cleanup of expired reservations under a separate operator role. Claim expired rows before deletion, skip referenced objects, and test a cleanup race with finalize.
-- [ ] **Owner** — Configure the existing Google client for the stable host. Preview lacks `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI`. Register exactly `https://<stable-host>/account/google/callback`. Start and finish on that host so the state cookie from `app/account/google/actions.ts` reaches the callback. Redeploy Preview and verify email, Google, cancellation and invite return. Keep protection enabled.
+- [x] Configure Preview-only Google credentials and the stable protected hostname.
+- [x] Register the exact protected Preview callback with the existing Google web OAuth client and confirm Google accepts it.
+- [ ] Complete a real Google sign-up with a new email in the protected Preview. Start and finish on the stable host so the state cookie reaches the callback.
 - [ ] In `app/database/postgres.ts`, set the pool maximum from the provider’s connection budget, expected concurrent instances and headroom for migrations and recovery. Use pooled runtime connections and the direct migration connection. Verify backups and restore synthetic records into a separate database. Recover a sample file separately and verify its reference, review and permissions. Keep the database backup and object recovery procedure together in the setup guide.
 - [ ] Run `npm run typecheck`, `npm run build` and the media, migration, schedule and workspace tests with a disposable `TEST_DATABASE_URL`. Record the runnable TypeScript test command with the setup instructions. Verify zero skipped PostgreSQL tests. Migrate Preview before enabling object writes. If rollout fails, pause new uploads and keep the dual reader and existing files available.
 

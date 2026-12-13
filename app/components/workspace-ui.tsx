@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Check, Clock3, X } from "lucide-react";
 import type { Status } from "../lib/proofs";
 
@@ -46,15 +46,18 @@ export function Modal({
   children,
   close,
   dismissDisabled = false,
+  dismissOnBackdrop = true,
   className,
 }: {
   title: string;
   children: ReactNode;
   close: () => void;
   dismissDisabled?: boolean;
+  dismissOnBackdrop?: boolean;
   className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => {
     const dialog = ref.current;
     const trigger = document.activeElement;
@@ -70,16 +73,16 @@ export function Modal({
       ref={ref}
       className={className}
       onCancel={(event) => {
-        if (dismissDisabled) event.preventDefault();
-        else close();
+        event.preventDefault();
+        if (!dismissDisabled) close();
       }}
       onClick={(event) => {
-        if (!dismissDisabled && event.target === event.currentTarget) close();
+        if (dismissOnBackdrop && !dismissDisabled && event.target === event.currentTarget) close();
       }}
-      aria-labelledby="modal-title"
+      aria-labelledby={titleId}
     >
       <div className="modal-heading">
-        <h2 id="modal-title">{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         <button
           className="icon-button"
           aria-label="Close dialog"

@@ -13,6 +13,7 @@ type CameraMode = "photo" | "timelapse";
 type Mode = CameraMode | "screen";
 type Phase = "choose" | "camera-permission" | "screen-permission" | "camera" | "timelapse" | "sampling" | "screen" | "processing";
 type Capture = { controller: AbortController; stream?: MediaStream; finish?: () => void };
+type DiscardIntent = "close" | "reset";
 type Draft = { file: File; url: string; id: string; video: boolean; source: Mode | "gallery" };
 const photos = ["image/jpeg", "image/png", "image/webp"];
 
@@ -28,12 +29,15 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
   const [draft, setDraft] = useState<Draft | null>(null);
   const [previewReady, setPreviewReady] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [discardIntent, setDiscardIntent] = useState<DiscardIntent | null>(null);
   const [error, setError] = useState("");
   const [mirrored, setMirrored] = useState(false);
   const [alternateCameras, setAlternateCameras] = useState<MediaTrackConstraints[]>([]);
   const camera = useRef<HTMLVideoElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
   const capture = useRef<Capture | null>(null);
+  const recordingStartedAt = useRef(0);
   const preferredCamera = useRef<Partial<Record<CameraMode, string>>>({});
   const previewUrl = useRef<string | null>(null);
   const mounted = useRef(false);
@@ -56,6 +60,16 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
       if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (phase !== "sampling") return;
+    const start = recordingStartedAt.current;
+    const timer = window.setInterval(() => {
+      const seconds = Math.floor((performance.now() - start) / 1000);
+      setElapsedSeconds(Math.min(seconds, TIMELAPSE_SECONDS.camera));
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [phase]);
 
   function clearDraft() {
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
@@ -89,6 +103,24 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
     releaseSource(session);
     setPhase("choose");
     return true;
+  }
+
+  function discard(intent: DiscardIntent) {
+    setDiscardIntent(null);
+    if (intent === "close") {
+      close();
+      return;
+    }
+    if (capture.current) finishCapture(capture.current);
+    clearDraft();
+  }
+
+  function requestDiscard(intent: DiscardIntent) {
+    if (saveInFlight.current) return;
+    const recording = phase === "sampling" || phase === "screen" ||
+      (phase === "processing" && Boolean(capture.current?.finish));
+    if (recording || draft?.video) setDiscardIntent(intent);
+    else discard(intent);
   }
 
   function captureFailed(session: Capture, failure: unknown, fallback: string) {
@@ -199,6 +231,10 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
     session.finish = () => stop.abort();
     const { signal } = session.controller;
     signal.addEventListener("abort", session.finish, { once: true });
+    if (mode === "timelapse") {
+      recordingStartedAt.current = performance.now();
+      setElapsedSeconds(0);
+    }
     setPhase(mode === "screen" ? "screen" : "sampling");
     try {
       const source = mode === "screen" ? "screen" : "camera";
@@ -241,103 +277,127 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
   }
 
   const live = phase === "camera-permission" || phase === "camera" || phase === "timelapse" || phase === "sampling";
+  const largePreview = phase === "timelapse" || phase === "sampling" || draft?.source === "timelapse";
+  const elapsed = `${Math.floor(elapsedSeconds / 60)}:${String(elapsedSeconds % 60).padStart(2, "0")}`;
   const phaseNote = phase === "camera-permission" || phase === "screen-permission" ? "Waiting for browser permission…"
     : phase === "screen" ? `Capturing one screen frame per second · Up to ${TIMELAPSE_SECONDS.screen} seconds`
       : phase === "sampling" ? `Capturing one frame per second · Up to ${TIMELAPSE_SECONDS.camera / 60} minutes`
         : phase === "processing" ? "Preparing your preview…" : "";
 
   return (
-    <Modal title={`Submit proof · ${pactName}`} close={close} dismissDisabled={saving}>
-      <form onSubmit={submit}>
-        <section className="proof-capture" aria-label="Proof media">
-          <input
-            ref={gallery}
-            type="file"
-            accept={photos.join(",")}
-            hidden
-            aria-label="Choose a proof photo"
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = "";
-              if (!file) return;
-              if (photos.includes(file.type)) showPreview(file, "gallery");
-              else setError("Choose a JPEG, PNG or WebP photo.");
-            }}
-          />
-          <video ref={camera} className={`proof-image proof-camera${mirrored ? " mirrored" : ""}`}
-          muted playsInline hidden={!live} aria-label="Live camera preview" />
-          {draft ? (
-            <>
-              {draft.video ? (
-                <video className="proof-image" src={draft.url} controls muted playsInline preload="metadata"
-                  aria-label="Your proof video preview" onLoadedMetadata={() => setPreviewReady(true)} onError={previewFailed} />
-              ) : (
-                <img className="proof-image" src={draft.url} alt="Your proof photo preview"
-                  onLoad={() => setPreviewReady(true)} onError={previewFailed} />
+    <>
+      <Modal title={`Submit proof · ${pactName}`} close={() => requestDiscard("close")} dismissDisabled={saving}
+        dismissOnBackdrop={false} className={largePreview ? "proof-time-lapse-dialog" : undefined}>
+        <form onSubmit={submit}>
+          <section className="proof-capture" aria-label="Proof media">
+            <input
+              ref={gallery}
+              type="file"
+              accept={photos.join(",")}
+              hidden
+              aria-label="Choose a proof photo"
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (!file) return;
+                if (photos.includes(file.type)) showPreview(file, "gallery");
+                else setError("Choose a JPEG, PNG or WebP photo.");
+              }}
+            />
+            <div className="proof-camera-frame" hidden={!live}>
+              <video ref={camera} className={`proof-image proof-camera${mirrored ? " mirrored" : ""}`}
+                muted playsInline aria-label="Live camera preview" />
+              {phase === "sampling" && (
+                <span className="proof-camera-timer" role="timer" aria-label="Time-lapse elapsed time">
+                  {elapsed}
+                </span>
               )}
-              <div className="proof-capture-actions">
-                {draft.source === "photo" && (
-                  <button type="button" className="button secondary" disabled={saving} onClick={() => {
-                    clearDraft();
-                    void openCapture("photo");
-                  }}>Retake photo</button>
+            </div>
+            {draft ? (
+              <>
+                {draft.video ? (
+                  <video className="proof-image" src={draft.url} controls muted playsInline preload="metadata"
+                    aria-label="Your proof video preview" onLoadedMetadata={() => setPreviewReady(true)} onError={previewFailed} />
+                ) : (
+                  <img className="proof-image" src={draft.url} alt="Your proof photo preview"
+                    onLoad={() => setPreviewReady(true)} onError={previewFailed} />
                 )}
-                <button type="button" className="button secondary" disabled={saving} onClick={clearDraft}>Discard preview</button>
-              </div>
-            </>
-          ) : phase === "choose" ? (
-            <>
-              <h3>Photo or video proof</h3>
-              <div className="proof-sources">
-                <button type="button" className="button secondary" onClick={() => gallery.current?.click()}><Images size={17} /> Choose photo</button>
-                <button type="button" className="button secondary" disabled={!capabilities.camera} onClick={() => void openCapture("photo")}><Camera size={17} /> Take photo</button>
-                <button type="button" className="button secondary" disabled={!capabilities.timelapse} onClick={() => void openCapture("timelapse")}><Timer size={17} /> Camera time-lapse</button>
-                <button type="button" className="button secondary" disabled={!capabilities.screen} onClick={() => void openCapture("screen")}><Monitor size={17} /> Screen time-lapse</button>
-              </div>
-              <p className="proof-capture-note">JPEG, PNG or WebP up to 5 MB. Recordings are silent. Screen recording requires a supported desktop browser.</p>
-            </>
-          ) : (
-            <>
-              {phaseNote && <p className="proof-capture-note" role="status">{phaseNote}</p>}
-              {(phase === "camera" || phase === "timelapse") && (
-                <div className="proof-capture-actions camera-options">
-                  {alternateCameras.length > 0 && (
-                    <button type="button" className="button secondary" onClick={switchCamera}>
-                      <SwitchCamera size={16} aria-hidden="true" /> Switch camera
-                    </button>
+                <div className="proof-capture-actions">
+                  {draft.source === "photo" && (
+                    <button type="button" className="button secondary" disabled={saving} onClick={() => {
+                      clearDraft();
+                      void openCapture("photo");
+                    }}>Retake photo</button>
                   )}
-                  <button type="button" className="button secondary mirror-camera" aria-pressed={mirrored}
-                    onClick={() => setMirrored((current) => !current)}>
-                    <CaretsToAxisDashedVertical size={16} aria-hidden="true" /> Mirror image
+                  <button type="button" className="button secondary" disabled={saving} onClick={() => requestDiscard("reset")}>
+                    {draft.video ? "Discard recording" : "Discard preview"}
                   </button>
                 </div>
-              )}
-              <div className="proof-capture-actions">
-                <button type="button" className="button secondary" onClick={() => capture.current && finishCapture(capture.current)}>Cancel capture</button>
-                {phase === "camera" && <button type="button" className="button primary" onClick={() => void capturePhoto()}>Capture photo</button>}
-                {phase === "timelapse" && <button type="button" className="button primary" onClick={() => {
-                  if (capture.current && camera.current) void recordTimeLapse(capture.current, camera.current, "timelapse");
-                }}>Start time-lapse</button>}
-                {(phase === "sampling" || phase === "screen") && (
-                  <button type="button" className="button primary" onClick={() => capture.current?.finish?.()}>Stop recording</button>
+              </>
+            ) : phase === "choose" ? (
+              <>
+                <h3>Photo or video proof</h3>
+                <div className="proof-sources">
+                  <button type="button" className="button secondary" onClick={() => gallery.current?.click()}><Images size={17} /> Choose photo</button>
+                  <button type="button" className="button secondary" disabled={!capabilities.camera} onClick={() => void openCapture("photo")}><Camera size={17} /> Take photo</button>
+                  <button type="button" className="button secondary" disabled={!capabilities.timelapse} onClick={() => void openCapture("timelapse")}><Timer size={17} /> Camera time-lapse</button>
+                  <button type="button" className="button secondary" disabled={!capabilities.screen} onClick={() => void openCapture("screen")}><Monitor size={17} /> Screen time-lapse</button>
+                </div>
+                <p className="proof-capture-note">JPEG, PNG or WebP up to 5 MB. Recordings are silent. Screen recording requires a supported desktop browser.</p>
+              </>
+            ) : (
+              <>
+                {phaseNote && <p className="proof-capture-note" role="status">{phaseNote}</p>}
+                {(phase === "camera" || phase === "timelapse") && (
+                  <div className="proof-capture-actions camera-options">
+                    {alternateCameras.length > 0 && (
+                      <button type="button" className="button secondary" onClick={switchCamera}>
+                        <SwitchCamera size={16} aria-hidden="true" /> Switch camera
+                      </button>
+                    )}
+                    <button type="button" className="button secondary mirror-camera" aria-pressed={mirrored}
+                      onClick={() => setMirrored((current) => !current)}>
+                      <CaretsToAxisDashedVertical size={16} aria-hidden="true" /> Mirror image
+                    </button>
+                  </div>
                 )}
-              </div>
-            </>
-          )}
-        </section>
+                <div className="proof-capture-actions">
+                  <button type="button" className="button secondary" onClick={() => requestDiscard("reset")}>Cancel capture</button>
+                  {phase === "camera" && <button type="button" className="button primary" onClick={() => void capturePhoto()}>Capture photo</button>}
+                  {phase === "timelapse" && <button type="button" className="button primary" onClick={() => {
+                    if (capture.current && camera.current) void recordTimeLapse(capture.current, camera.current, "timelapse");
+                  }}>Start time-lapse</button>}
+                  {(phase === "sampling" || phase === "screen") && (
+                    <button type="button" className="button primary" onClick={() => capture.current?.finish?.()}>Stop recording</button>
+                  )}
+                </div>
+              </>
+            )}
+          </section>
 
-        <label>Title <span className="muted">(optional)</span><input name="title" maxLength={120} disabled={saving} /></label>
-        <label>Note <span className="muted">(optional)</span><textarea name="explanation" rows={3} maxLength={5000} disabled={saving} /></label>
-        <p className="form-note">Review your preview before you save. Only members of this pact can view your saved proof.</p>
-        {proofChecksEnabled && <p className="form-note">Ante sends your photo or a few video frames to OpenAI for the proof check.</p>}
-        {error && <p className="form-error" role="alert">{error}</p>}
-        <div className="modal-actions">
-          <button type="button" className="button secondary" disabled={saving} onClick={close}>Cancel</button>
-          <button className="button primary" type="submit" disabled={!previewReady || saving}>
-            <Plus size={17} /> {saving ? "Saving proof…" : "Save proof"}
-          </button>
-        </div>
-      </form>
-    </Modal>
+          <label>Title <span className="muted">(optional)</span><input name="title" maxLength={120} disabled={saving} /></label>
+          <label>Note <span className="muted">(optional)</span><textarea name="explanation" rows={3} maxLength={5000} disabled={saving} /></label>
+          <p className="form-note">Review your preview before you save. Only members of this pact can view your saved proof.</p>
+          {proofChecksEnabled && <p className="form-note">Ante sends your photo or a few video frames to OpenAI for the proof check.</p>}
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <div className="modal-actions">
+            <button type="button" className="button secondary" disabled={saving} onClick={() => requestDiscard("close")}>Cancel</button>
+            <button className="button primary" type="submit" disabled={!previewReady || saving}>
+              <Plus size={17} /> {saving ? "Saving proof…" : "Save proof"}
+            </button>
+          </div>
+        </form>
+      </Modal>
+      {discardIntent && (
+        <Modal title="Discard this recording?" close={() => setDiscardIntent(null)}
+          dismissOnBackdrop={false} className="proof-discard-dialog">
+          <p>Your recording will be deleted. You’ll need to record it again.</p>
+          <div className="modal-actions">
+            <button type="button" className="button secondary" autoFocus onClick={() => setDiscardIntent(null)}>Keep recording</button>
+            <button type="button" className="button primary" onClick={() => discard(discardIntent)}>Discard recording</button>
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }

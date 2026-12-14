@@ -6,6 +6,18 @@
   pointer-events: none;
 }
 
+/* Reserve space during hydration. If scripts fail, reveal the static version. */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .canvas:not([data-ready]):not([data-fallback]) {
+    animation: await-renderer 2s step-end;
+  }
+}
+
+@keyframes await-renderer {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 /* The static glyph pattern is visible with JavaScript or Canvas disabled. */
 .canvas:not([data-ready]) {
   background: center / contain no-repeat

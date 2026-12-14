@@ -63,6 +63,8 @@ The product name is **Ante**. Interface copy names habits, actions, and progress
 
 The app uses Astryx components with the neutral theme. [Global styles](app/globals.css) define the palette, spacing and local font stacks. [Astryx overrides](app/astryx.css) apply them to controls and dialogs. Headings prefer Iowan Old Style and body text prefers Avenir Next. Both use fonts installed on the device, with system fallbacks.
 
+The [ASCII flame](app/landing/flame-renderer.ts) adapts [React Bits ASCII Text](app/landing/REACT-BITS-LICENSE.md). It assembles when the landing page opens and dissolves on in-app navigation. Pointer movement gently bends the silhouette. Scrolling leaves it intact, and reduced motion shows a still flame.
+
 ## Evidence on Hand
 
 - `README.md`: confirmed purpose, intended workflows, scope, roadmap, and open product questions.

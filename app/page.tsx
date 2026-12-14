@@ -13,6 +13,7 @@ import { isInviteToken } from "./account/navigation";
 import { account, frequencies, type PactRecord } from "./account/store";
 import { db } from "./database/postgres";
 import Landing from "./landing/landing";
+import LandingMotion from "./landing/landing-motion";
 import styles from "./landing/landing.module.css";
 import Navigation from "./landing/navigation";
 
@@ -182,7 +183,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
     );
   }
 
-  return (
+  const page = (
     <div className={styles.site}>
       <a className="skip-link" href="#main-content">
         Skip to content
@@ -202,6 +203,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
       </main>
     </div>
   );
+  return landing ? <LandingMotion>{page}</LandingMotion> : page;
 }
 
 function PactDescription({ pact }: { pact: Invitation }) {

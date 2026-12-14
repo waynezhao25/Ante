@@ -1,6 +1,11 @@
+import Image from "next/image";
 import { Button } from "@astryxdesign/core/Button";
 import { Collapsible, CollapsibleGroup } from "@astryxdesign/core/Collapsible";
+import { ArrowUpRight } from "lucide-react";
 import Brand from "../components/brand";
+import checkIns from "./check-ins.webp";
+import { pactIdeas } from "./ideas";
+import { LandingLink } from "./landing-motion";
 import PracticeCalendar from "./practice-calendar";
 import StreakFlame from "./streak-flame";
 import styles from "./landing.module.css";
@@ -89,6 +94,24 @@ export default function Landing() {
           </ol>
         </div>
         <PracticeCalendar />
+      </section>
+
+      <section className={styles.ideas} id="pact-ideas" aria-labelledby="ideas-title">
+        <h2 id="ideas-title">Pact ideas</h2>
+        <p>Choose a starting point, then make it your own.</p>
+        <div className={styles.photos}>
+          {pactIdeas.map(({ slug, activity }) => (
+            <LandingLink key={slug} href={`/?flow=create&idea=${slug}`}>
+              <div className={styles.photo}>
+                <Image src={checkIns} alt="" unoptimized />
+                <span>
+                  <ArrowUpRight size={20} aria-hidden />
+                </span>
+              </div>
+              {activity}
+            </LandingLink>
+          ))}
+        </div>
       </section>
 
       <section className={styles.faq} id="faq" aria-labelledby="faq-title">

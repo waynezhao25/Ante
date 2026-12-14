@@ -12,6 +12,7 @@ import Invite from "./account/invite";
 import { isInviteToken } from "./account/navigation";
 import { account, frequencies, type PactRecord } from "./account/store";
 import { db } from "./database/postgres";
+import { pactIdea } from "./landing/ideas";
 import Landing from "./landing/landing";
 import LandingMotion from "./landing/landing-motion";
 import styles from "./landing/landing.module.css";
@@ -53,9 +54,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
   const invited = inviteResult?.rows[0];
   const signin = params.mode === "signin";
   const landing = !user && !flow && !signin && params.mode !== "signup";
+  const idea = flow === "create" ? pactIdea(params.idea) : undefined;
   const context = new URLSearchParams();
   if (flow) context.set("flow", flow);
   if (invited) context.set("invite", token);
+  if (idea) context.set("idea", idea.slug);
   const switchMode = `/?${context.size ? context + "&" : ""}mode=${signin ? "signup" : "signin"}`;
   const contextFields = Array.from(context, ([name, value]) => (
     <input key={name} type="hidden" name={name} value={value} />
@@ -82,6 +85,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
               <>
                 Your invitation to <strong>{invited.activity}</strong> will be ready when you sign
                 in.
+              </>
+            ) : idea ? (
+              <>
+                You can customize <strong>{idea.activity}</strong> on the next screen.
               </>
             ) : flow === "create" ? (
               "Next, choose your pact settings."
@@ -124,7 +131,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
         <>
           <h1>Create a pact</h1>
           <form action={createPact}>
-            <PactFields frequencies={frequencies} />
+            <PactFields key={idea?.slug} activity={idea?.activity} frequencies={frequencies} />
             <PactActions label="Create pact" />
           </form>
         </>

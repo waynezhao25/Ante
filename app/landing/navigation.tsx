@@ -8,6 +8,7 @@ import styles from "./landing.module.css";
 
 const links = [
   { href: "/#how-it-works", label: "How it works" },
+  { href: "/#pact-ideas", label: "Pact ideas" },
   { href: "/#faq", label: "FAQ" },
 ];
 

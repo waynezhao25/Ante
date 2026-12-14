@@ -1,7 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { IconButton } from "@astryxdesign/core/IconButton";
 import { Play } from "lucide-react";
+import styles from "../profile.module.css";
 
 export default function PostVideo({ src, title }: { src: string; title: string }) {
   const player = useRef<HTMLVideoElement>(null);
@@ -17,13 +19,17 @@ export default function PostVideo({ src, title }: { src: string; title: string }
         }} />
       {!started && (
         <>
-          <button type="button" className="profile-post-play" aria-label={`Play ${title}`}
+          <IconButton
+            className={styles.play}
+            label={`Play ${title}`}
+            variant="primary"
+            size="lg"
+            icon={<Play size={17} aria-hidden="true" />}
             onClick={() => {
               setStarted(true);
               void player.current?.play().catch(() => {});
-            }}>
-            <Play size={17} aria-hidden="true" />
-          </button>
+            }}
+          />
           {seconds > 0 && <span className="profile-video-duration">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</span>}
         </>
       )}

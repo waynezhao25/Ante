@@ -242,32 +242,6 @@ h1 {
   font: 400 clamp(30px, 3vw, 44px)/1.12 var(--font-editorial);
   letter-spacing: -1.4px;
 }
-.button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  min-height: 44px;
-  padding: var(--space-3) var(--space-5);
-  border-radius: var(--radius-sm);
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.button.primary {
-  background: var(--accent);
-  color: var(--ink);
-}
-.button.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-.button.secondary {
-  background: var(--paper-inset);
-  border: 1px solid var(--rule);
-}
-.button.secondary:hover {
-  background: var(--accent-wash);
-}
 .submissions-panel {
   min-width: 0;
 }
@@ -373,47 +347,6 @@ h1 {
 }
 .proof-row:hover .row-arrow {
   color: var(--accent-ink);
-}
-@layer reset {
-  input,
-  textarea,
-  select {
-    width: 100%;
-    border: 1px solid var(--control-border);
-    border-radius: var(--radius-sm);
-    padding: var(--space-3);
-    min-height: 44px;
-    background: var(--control-bg);
-    outline: none;
-  }
-  input::placeholder,
-  textarea::placeholder {
-    color: var(--ink-muted);
-    opacity: 1;
-  }
-  input:focus,
-  textarea:focus,
-  select:focus {
-    outline: 2px solid var(--control-focus);
-    outline-offset: 2px;
-  }
-  textarea {
-    resize: vertical;
-  }
-  label {
-    display: block;
-    font-size: 12px;
-    font-weight: 500;
-  }
-  label input,
-  label textarea,
-  label select {
-    margin-top: var(--space-2);
-  }
-  label + label,
-  .form-row + label {
-    margin-top: var(--space-5);
-  }
 }
 .proof-capture {
   padding-block: var(--space-3) var(--space-4);
@@ -830,21 +763,6 @@ h1 {
 .profile-back-link:hover {
   color: var(--accent-ink);
 }
-
-.profile-shell {
-  grid-template-columns: 187px minmax(0, 1fr);
-}
-.profile-sidebar {
-  padding: var(--space-6) var(--space-3);
-}
-.profile-sidebar .brand {
-  margin: 0 var(--space-2) var(--space-10);
-}
-.profile-sidebar .nav-item {
-  gap: var(--space-2);
-  padding-inline: var(--space-2);
-  font-size: 12px;
-}
 .profile-page-header {
   border-bottom: 1px solid var(--rule);
 }
@@ -855,7 +773,7 @@ h1 {
 }
 .profile-page-header > div {
   display: flex;
-  min-height: 61px;
+  min-height: 72px;
   justify-content: space-between;
   align-items: center;
 }
@@ -885,32 +803,6 @@ h1 {
 .profile-avatar-slot {
   grid-row: span 2;
 }
-.profile-avatar-slot .avatar {
-  width: 82px;
-  height: 82px;
-  color: var(--accent-ink);
-  border: 1px solid var(--rule);
-  background: var(--accent-wash);
-  font-size: 36px;
-}
-.profile-photo-trigger {
-  position: relative;
-  display: grid;
-  padding: 0;
-  border-radius: 50%;
-}
-.profile-camera-badge {
-  position: absolute;
-  right: -3px;
-  bottom: -4px;
-  display: grid;
-  place-items: center;
-  width: 29px;
-  height: 29px;
-  border-radius: 50%;
-  border: 2px solid var(--paper);
-  background: var(--accent);
-}
 .profile-username {
   display: flex;
   gap: var(--space-3);
@@ -922,43 +814,9 @@ h1 {
   letter-spacing: -0.028em;
   overflow-wrap: anywhere;
 }
-.profile-edit-icon {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
-  border: 1px solid var(--rule);
-  border-radius: 8px;
-  background: var(--sheet);
-  color: var(--ink-secondary);
-}
-.profile-edit-icon:hover,
-.profile-bio-box:hover,
-.post-visibility summary:hover {
-  border-color: var(--control-border);
-}
 .profile-bio-slot {
   margin-top: var(--space-2);
 }
-.profile-bio-box {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: 51px;
-  padding: 10px 12px;
-  border: 1px solid var(--rule);
-  border-radius: 9px;
-  background: var(--sheet);
-  color: var(--ink-secondary);
-  text-align: left;
-}
-.profile-bio-box svg {
-  flex-shrink: 0;
-}
-.profile-bio-box span,
 .profile-bio-copy,
 .profile-post-text {
   white-space: pre-wrap;
@@ -969,35 +827,16 @@ h1 {
   padding: 8px 0;
   color: var(--ink-secondary);
 }
-.profile-inline-form input,
-.profile-inline-form textarea {
-  width: 100%;
-  margin-top: var(--space-2);
-}
-.profile-inline-form small {
-  display: block;
-  margin-top: var(--space-2);
-  color: var(--ink-muted);
-}
 .profile-inline-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   margin-top: var(--space-3);
 }
-.profile-inline-actions .button {
-  min-height: 36px;
-}
 .profile-photo-editor,
 .profile-feedback {
   grid-column: 2;
   margin-top: var(--space-3);
-}
-.profile-photo-editor input[type="file"] {
-  padding: var(--space-2);
-}
-.profile-saved {
-  color: var(--success-ink);
 }
 .profile-feed {
   margin-top: 18px;
@@ -1115,27 +954,6 @@ h1 {
   font: clamp(13px, 2.5vw, 25px)/1.15 var(--font-editorial);
   overflow-wrap: anywhere;
 }
-.profile-feed-empty {
-  min-width: 0;
-  padding: 16px 18px;
-  border: 1px solid var(--rule);
-  border-radius: 14px;
-  background: var(--sheet);
-}
-.profile-post-dialog {
-  width: min(720px, calc(100% - 32px));
-}
-.profile-feed-empty p {
-  margin-bottom: var(--space-1);
-  font-weight: 600;
-}
-.profile-feed-empty a {
-  display: inline-block;
-  padding-block: var(--space-2);
-  color: var(--accent-ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 .profile-post-meta {
   display: flex;
   gap: var(--space-3);
@@ -1184,18 +1002,6 @@ h1 {
   width: 100%;
   height: clamp(150px, 54vw, 400px);
 }
-.profile-post-play {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  translate: -50% -50%;
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  background: var(--accent);
-}
 .profile-video-duration {
   position: absolute;
   right: 8px;
@@ -1206,73 +1012,6 @@ h1 {
   color: var(--paper);
   font: 10px var(--font-code);
 }
-.post-visibility-control,
-.post-visibility {
-  position: relative;
-}
-.post-visibility summary {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-  width: 100px;
-  min-height: 32px;
-  padding: 0 8px;
-  border: 1px solid var(--rule);
-  border-radius: 7px;
-  background: var(--sheet);
-  list-style: none;
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 600;
-}
-.post-visibility summary::-webkit-details-marker {
-  display: none;
-}
-.post-visibility summary svg {
-  flex-shrink: 0;
-  color: var(--ink-secondary);
-}
-.post-visibility-chevron,
-.post-visibility-check {
-  margin-left: auto;
-}
-.post-visibility[open] .post-visibility-chevron {
-  rotate: 180deg;
-}
-.post-visibility-menu {
-  position: absolute;
-  z-index: 2;
-  top: calc(100% + 6px);
-  right: 0;
-  width: 148px;
-  padding: 4px;
-  border: 1px solid var(--rule);
-  border-radius: 9px;
-  background: var(--sheet);
-  box-shadow: 0 5px 16px rgba(51, 33, 26, 0.13);
-}
-.post-visibility-menu button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 38px;
-  padding-inline: 9px;
-  border-radius: 6px;
-  font-size: 12px;
-}
-.post-visibility-menu button:hover,
-.post-visibility-menu button[aria-pressed="true"] {
-  background: var(--accent-wash);
-}
-.post-visibility-menu button[aria-pressed="true"] {
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-.post-visibility-error {
-  max-width: 145px;
-  font-size: 12px;
-}
 
 @media (max-width: 760px) {
   .profile-shell {
@@ -1280,6 +1019,9 @@ h1 {
   }
   .profile-sidebar {
     display: none;
+  }
+  .profile-page-header > div {
+    min-height: 52px;
   }
   .profile-mobile-brand {
     display: block;
@@ -1297,22 +1039,12 @@ h1 {
     padding-top: 26px;
   }
   .profile-identity {
-    grid-template-columns: 61px minmax(0, 1fr);
     align-items: center;
     gap: 0 17px;
     padding-bottom: 20px;
   }
   .profile-avatar-slot {
     grid-row: auto;
-  }
-  .profile-avatar-slot .avatar {
-    width: 61px;
-    height: 61px;
-    font-size: 28px;
-  }
-  .profile-camera-badge {
-    width: 27px;
-    height: 27px;
   }
   .profile-username h1 {
     font-size: clamp(24px, 7.6vw, 32px);
@@ -1336,8 +1068,5 @@ h1 {
     right: 5px;
     width: 22px;
     height: 22px;
-  }
-  .profile-feed-empty {
-    padding: 14px;
   }
 }

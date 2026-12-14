@@ -53,10 +53,48 @@
   font-size: 0.8125rem;
 }
 
-.choices {
-  --color-background-surface: var(--paper);
-  --text-label-size: clamp(.8125rem, 3.4cqi, .875rem);
+.phases {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   min-width: 0;
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--shade) 7%, var(--paper));
+  font-size: clamp(.8125rem, 3.4cqi, .875rem);
+}
+
+.phases::before {
+  content: "";
+  position: absolute;
+  inset-block: 3px;
+  inset-inline-start: 3px;
+  width: calc(50% - 3px);
+  border-radius: inherit;
+  background: var(--paper);
+  box-shadow: 0 1px 3px var(--rule);
+  transition: transform 260ms var(--ease-out);
+}
+
+.panel[data-phase="together"] .phases::before {
+  transform: translateX(100%);
+}
+
+.phases span {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding-inline: 4px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.phases span[data-active="true"] {
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .grid {
@@ -99,14 +137,19 @@
 .day::before,
 .day svg {
   opacity: 0;
-  transform: scale(0.84);
-  transition: opacity 180ms ease, transform 270ms var(--ease-out);
+  transition: opacity 280ms var(--ease-out);
 }
 
 .day[data-done="true"]::before,
 .day[data-done="true"] svg {
   opacity: 1;
-  transform: scale(1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .panel[data-phase="together"] .day::before,
+  .panel[data-phase="together"] .day svg {
+    transition: opacity 410ms ease-in-out calc(var(--diagonal) * 40ms);
+  }
 }
 
 .total {
@@ -128,11 +171,7 @@
 }
 
 @container (max-width: 21rem) {
-  .choices button {
-    padding-inline: 4px;
-  }
-
-  .choices button > span:has(svg) {
+  .phases svg {
     display: none;
   }
 
@@ -148,11 +187,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .phases::before,
   .day::before,
   .day svg {
-    transition: none;
+    transition-duration: 0s;
+    transition-delay: 0s;
   }
-
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {

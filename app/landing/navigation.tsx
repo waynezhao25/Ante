@@ -25,15 +25,6 @@ export default function Navigation({ signedIn, signin, switchMode }: NavigationP
         label="Main"
         className={styles.bar}
         heading={<Brand />}
-        centerContent={
-          !signedIn && (
-            <div className={styles.links}>
-              {links.map((link) => (
-                <TopNavItem key={link.href} as="a" {...link} />
-              ))}
-            </div>
-          )
-        }
         endContent={
           signedIn ? (
             <form action={logout}>
@@ -41,10 +32,15 @@ export default function Navigation({ signedIn, signin, switchMode }: NavigationP
             </form>
           ) : (
             <>
+              <div className={styles.links}>
+                {links.map((link) => (
+                  <TopNavItem key={link.href} as="a" {...link} />
+                ))}
+              </div>
               <Button
                 className={styles.signIn}
                 href={switchMode}
-                label={signin ? "Sign up" : "Sign in"}
+                label={signin ? "Sign up" : "Sign In"}
               />
               <div className={styles.mobile}>
                 <DropdownMenu

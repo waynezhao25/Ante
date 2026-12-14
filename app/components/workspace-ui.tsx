@@ -1,43 +1,102 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
-import { Check, Clock3, X } from "lucide-react";
-import type { Status } from "../lib/proofs";
+import { Avatar as AstryxAvatar, type AvatarSize } from "@astryxdesign/core/Avatar";
+import { Badge, type BadgeVariant } from "@astryxdesign/core/Badge";
+import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { Layout, LayoutContent } from "@astryxdesign/core/Layout";
+import { SideNavItem } from "@astryxdesign/core/SideNav";
+import { Check, CheckCheck, Clock3, History, LayoutDashboard, UserRound, X } from "lucide-react";
+import type { ReactNode } from "react";
+import type { Status, View } from "../lib/proofs";
+import styles from "./workspace.module.css";
+
+const destinations = [
+  { view: "overview", label: "My pacts", Icon: LayoutDashboard, href: "/pacts" },
+  { view: "history", label: "Submission history", Icon: History, href: "/pacts?view=history" },
+  { view: "reviews", label: "Review queue", Icon: CheckCheck, href: "/pacts?view=reviews" },
+] as const;
+
+type WorkspaceNavProps =
+  { view: "profile" } | { view: View; onNavigate: (view: View) => void; reviewCount: number };
+
+export function WorkspaceNav(props: WorkspaceNavProps) {
+  return (
+    <nav className={styles.navigation} aria-label="Main navigation">
+      {destinations.map(({ view, label, Icon, href }) => (
+        <SideNavItem
+          key={view}
+          className={styles.navItem}
+          label={label}
+          icon={<Icon size={17} aria-hidden />}
+          isSelected={props.view === view}
+          href={props.view === "profile" ? href : undefined}
+          onClick={props.view === "profile" ? undefined : () => props.onNavigate(view)}
+          endContent={
+            view === "reviews" && props.view !== "profile" ? (
+              <Badge label={props.reviewCount} />
+            ) : undefined
+          }
+        />
+      ))}
+      {props.view === "profile" && (
+        <SideNavItem
+          className={styles.navItem}
+          href="/profile"
+          icon={<UserRound size={17} aria-hidden />}
+          isSelected
+          label="Profile"
+        />
+      )}
+    </nav>
+  );
+}
 
 export function Avatar({
   name,
   photo,
-  small = false,
+  size = 36,
 }: {
   name: string;
   photo?: string;
-  small?: boolean;
+  size?: AvatarSize;
 }) {
+  // Every caller supplies the name or link label alongside the decorative face.
   return (
-    <span
-      className={`avatar avatar-${name.toLowerCase()} ${small ? "small" : ""}`}
+    <AstryxAvatar
+      name={name.replace(/^@/, "")}
+      src={photo}
+      size={size}
+      tooltip={false}
       aria-hidden="true"
-    >
-      {photo ? <img src={photo} alt="" /> : name.replace(/^@/, "").slice(0, 1).toUpperCase()}
-    </span>
+    />
   );
 }
 
-export function StatusBadge({ status, count }: { status: Status; count?: number }) {
-  const label = status === "pending"
-    ? "Awaiting review"
-    : status === "approved" ? "Approved" : "Needs revision";
+const statuses = {
+  pending: { label: "Awaiting review", variant: "warning", Icon: Clock3 },
+  approved: { label: "Approved", variant: "success", Icon: Check },
+  rejected: { label: "Needs revision", variant: "error", Icon: X },
+} satisfies Record<Status, { label: string; variant: BadgeVariant; Icon: typeof Check }>;
+
+export function StatusBadge({
+  status,
+  count,
+  label,
+}: {
+  status: Status;
+  count?: number;
+  label?: string;
+}) {
+  const { label: defaultLabel, variant, Icon } = statuses[status];
   return (
-    <span className={`badge ${status}`}>
-      {status === "approved" ? (
-        <Check size={13} />
-      ) : status === "pending" ? (
-        <Clock3 size={13} />
-      ) : (
-        <X size={13} />
-      )}
-      {count === undefined ? label : `${count} ${label.toLowerCase()}`}
-    </span>
+    <Badge
+      variant={variant}
+      label={
+        label ?? (count === undefined ? defaultLabel : `${count} ${defaultLabel.toLowerCase()}`)
+      }
+      icon={!label && <Icon size={13} aria-hidden />}
+    />
   );
 }
 
@@ -48,6 +107,7 @@ export function Modal({
   dismissDisabled = false,
   dismissOnBackdrop = true,
   className,
+  width = 580,
 }: {
   title: string;
   children: ReactNode;
@@ -55,44 +115,39 @@ export function Modal({
   dismissDisabled?: boolean;
   dismissOnBackdrop?: boolean;
   className?: string;
+  width?: number;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  useEffect(() => {
-    const dialog = ref.current;
-    const trigger = document.activeElement;
-    dialog?.showModal();
-    return () => {
-      dialog?.close();
-      if (trigger instanceof HTMLElement && trigger.isConnected)
-        trigger.focus();
-    };
-  }, []);
   return (
-    <dialog
-      ref={ref}
+    <Dialog
       className={className}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!dismissDisabled) close();
+      width={width}
+      maxHeight="calc(100dvh - 32px)"
+      isOpen
+      purpose={dismissOnBackdrop ? "info" : "form"}
+      onOpenChange={(open) => {
+        if (!open && !dismissDisabled) close();
       }}
-      onClick={(event) => {
-        if (dismissOnBackdrop && !dismissDisabled && event.target === event.currentTarget) close();
-      }}
-      aria-labelledby={titleId}
     >
-      <div className="modal-heading">
-        <h2 id={titleId}>{title}</h2>
-        <button
-          className="icon-button"
-          aria-label="Close dialog"
-          disabled={dismissDisabled}
-          onClick={close}
-        >
-          <X size={20} />
-        </button>
-      </div>
-      {children}
-    </dialog>
+      <Layout
+        header={
+          <DialogHeader
+            title={title}
+            endContent={
+              <IconButton
+                label="Close dialog"
+                variant="ghost"
+                icon={<X size={20} aria-hidden />}
+                isDisabled={dismissDisabled}
+                onClick={close}
+              />
+            }
+          />
+        }
+      >
+        <LayoutContent className={styles.modalContent} label={title}>
+          {children}
+        </LayoutContent>
+      </Layout>
+    </Dialog>
   );
 }

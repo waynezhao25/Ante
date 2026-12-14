@@ -793,8 +793,11 @@ dialog::backdrop {
 .form-note {
   margin: var(--space-4) 0;
   color: var(--ink-muted);
-  font-size: 11px;
-  line-height: 1.7;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.astryx-form-layout .form-note {
+  margin: 0;
 }
 .form-error {
   margin-top: var(--space-4);

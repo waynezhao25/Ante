@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { Credentials, InviteCode, PactFields, Submit } from "./account/form-controls";
 import Brand from "./components/brand";
 import { account, frequencies, type PactRecord } from "./account/store";
 import { db } from "./database/postgres";
@@ -43,10 +44,8 @@ export default async function Home({searchParams}:{searchParams:Promise<Record<s
       <h1>{signin ? "Sign in" : "Create your account"}</h1>
       <p>{invited ? `Your invitation to ${invited.activity} will be ready after you sign in.` : flow==="create" ? "Next, choose your pact settings." : flow==="join" ? "Next, enter your friend’s four-digit invite code." : "Access your pacts."}</p>
       <form action={authenticate}>{contextFields}<input type="hidden" name="mode" value={signin?"signin":"signup"}/>
-        <label>Email<input name="email" type="email" autoComplete="email" required maxLength={254}/></label>
-        <label>Password<input name="password" type="password" autoComplete={signin?"current-password":"new-password"} required minLength={10} maxLength={128}/></label>
-        {!signin && <small>Use at least 10 characters.</small>}
-        <button className="button primary">{signin?"Sign in":"Create account"}</button>
+        <Credentials signin={signin} />
+        <Submit fullWidth label={signin ? "Sign in" : "Create account"} />
       </form>
       {googleEnabled && <form action={startGoogle}>
         {contextFields}
@@ -87,16 +86,12 @@ export default async function Home({searchParams}:{searchParams:Promise<Record<s
       </figure>
     </section> :
     flow==="create" ? <><h1>Create a pact</h1><form action={createPact}>
-      <label>Activity<input name="activity" required maxLength={80} placeholder="e.g. Solve a LeetCode problem"/></label>
-      <label>Length in days<input name="days" type="number" min={1} max={365} defaultValue={30} required/></label>
-      <label>Schedule<select name="frequency">{frequencies.map(f=><option key={f}>{f}</option>)}</select></label>
-      <p className="form-note pact-setup-timing">Submit one proof before midnight Pacific time on each scheduled day. Reviews can arrive within 24 hours after midnight.</p>
-      <label>Missed check-in agreement (optional)<input name="consequence" maxLength={180} placeholder="e.g. Schedule a catch-up session"/></label>
-      <div className="account-actions"><button className="button primary">Create pact</button><a href="/">Cancel</a></div>
+      <PactFields frequencies={frequencies} />
+      <div className="account-actions"><Submit label="Create pact" /><a href="/">Cancel</a></div>
     </form></> : flow==="join" ? <><h1>{invited ? `Join ${invited.activity}?` : "Join a pact"}</h1>
       {invited && <><p>{invited.frequency} · {invited.days} days</p>{invited.consequence && <p>Missed check-in agreement: {invited.consequence}</p>}</>}
-      <form action={joinPact}>{contextFields}{!invited && <label>Four-digit invite code<input name="code" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} required placeholder="0000"/></label>}
-        <div className="account-actions"><button className="button primary">Join pact</button><a href="/">Cancel</a></div></form></> :
+      <form action={joinPact}>{contextFields}{!invited && <InviteCode />}
+        <div className="account-actions"><Submit label="Join pact" /><a href="/">Cancel</a></div></form></> :
     <><h1>My pacts</h1>{choices}<a href="/pacts">Open workspace</a>{pacts.length===0 && <p>Create a pact or join one with an invite from a friend.</p>}
       {canLinkGoogle && <form action={startGoogle}>
         <input type="hidden" name="link" value="true" />

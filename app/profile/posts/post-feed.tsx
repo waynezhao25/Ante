@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { Link } from "@astryxdesign/core/Link";
 import { FileText, LockKeyhole, Play } from "lucide-react";
 import { Modal } from "../../components/workspace-ui";
 import { dayKey, TIMEZONE } from "../../lib/proofs";
 import type { ProfilePost } from "../../lib/profiles";
 import PostVideo from "./post-video";
 import PostVisibilityControl from "./post-visibility";
+import styles from "../profile.module.css";
 
 const dateFormat = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -79,14 +82,20 @@ export default function PostFeed({ posts, owner = false }: { posts: ProfilePost[
           ))}
         </ul>
       ) : (
-        <div className="profile-feed-empty">
-          <p>{owner ? "No posts yet." : "No public posts yet."}</p>
-          {owner && <a href="/pacts?view=history">Choose a proof from submission history <span aria-hidden="true">→</span></a>}
-        </div>
+        <EmptyState
+          title={owner ? "No posts yet." : "No public posts yet."}
+          headingLevel={2}
+          isCompact
+          actions={owner && (
+            <Link href="/pacts?view=history" hasUnderline>
+              Choose a proof from submission history <span aria-hidden="true">→</span>
+            </Link>
+          )}
+        />
       )}
       {selected && (
-        <Modal title={selected.title} className="profile-post-dialog" close={() => setSelectedId(null)}>
-          <div className="profile-post-meta">
+        <Modal title={selected.title} width={720} close={() => setSelectedId(null)}>
+          <div className={`profile-post-meta ${styles.postMeta}`}>
             <div>
               <strong>{selected.media?.kind === "video" ? "Video" : selected.media?.kind === "photo" ? "Photo" : "Note"}</strong>
               <time dateTime={selected.postedAt}>

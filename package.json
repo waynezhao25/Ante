@@ -12,8 +12,11 @@
     "db:import-sqlite": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/database.mjs import-sqlite"
   },
   "dependencies": {
+    "@astryxdesign/core": "0.7.23",
+    "@astryxdesign/theme-neutral": "0.7.23",
     "@aws-sdk/client-s3": "^3.1189.0",
     "@aws-sdk/s3-request-presigner": "^3.1189.0",
+    "@stylexjs/stylex": "0.19.2",
     "@vercel/oidc-aws-credentials-provider": "^4.0.0",
     "lucide-react": "^1.85.0",
     "mediabunny": "^1.66.7",

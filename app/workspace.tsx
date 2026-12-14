@@ -1,28 +1,20 @@
 "use client";
 
-import Brand from "./components/brand";
-import ProofCapture from "./components/proof-capture";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { Link } from "@astryxdesign/core/Link";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
+import { TextArea } from "@astryxdesign/core/TextArea";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { ArrowUpRight, Check, CheckCheck, CircleHelp, FileText, Plus, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
-import {
-  ArrowUpRight,
-  CircleHelp,
-  Check,
-  CheckCheck,
-  FileText,
-  History,
-  LayoutDashboard,
-  Plus,
-  Search,
-  X,
-} from "lucide-react";
-
-import {
-  Avatar,
-  StatusBadge,
-  Modal,
-
-} from "./components/workspace-ui";
+import Brand from "./components/brand";
+import ProofCapture from "./components/proof-capture";
+import { Avatar, Modal, StatusBadge, WorkspaceNav } from "./components/workspace-ui";
+import styles from "./components/workspace.module.css";
 import {
   type Pact,
   type MemberCheckIn,
@@ -38,6 +30,7 @@ import type { ProfileIdentity } from "./lib/profiles";
 import { postProof } from "./profile/posts/actions";
 import { saveClarification, saveReview } from "./pacts/actions";
 
+type SaveAction = "approved" | "rejected" | "clarification" | "profile";
 const checkInStatuses: Status[] = ["pending", "approved", "rejected"];
 const checkInDateFormatter = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
@@ -84,7 +77,7 @@ function ProofStatus({ proof }: { proof: Proof }) {
   else if (proof.status === "pending" && proof.assessment) {
     label = proof.assessment === "flagged" && !proof.clarification ? "Needs review" : "Pending";
   }
-  return label ? <span className={`badge ${proof.status}`}>{label}</span> : <StatusBadge status={proof.status} />;
+  return <StatusBadge status={proof.status} label={label} />;
 }
 
 export default function Workspace({
@@ -107,7 +100,8 @@ export default function Workspace({
   const router = useRouter();
   const [pactId, setPactId] = useState("");
   const activePact = pacts.find(p => p.id === pactId);
-  const [saving, setSaving] = useState(false);
+  const [saveAction, setSaveAction] = useState<SaveAction | null>(null);
+  const saving = saveAction !== null;
   const [view, setView] = useState<View>(initialView);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
@@ -184,9 +178,14 @@ export default function Workspace({
     setError("");
     setModal("submit");
   }
-  async function persist(operation: () => Promise<string | null>, message: string) {
+  async function persist(
+    action: SaveAction,
+    operation: () => Promise<string | null>,
+    message: string,
+  ) {
     if (saving) return;
-    setSaving(true);
+    setSaveAction(action);
+    setError("");
     try {
       const failure = await operation();
       if (failure) setError(failure);
@@ -197,57 +196,40 @@ export default function Workspace({
     } catch {
       setError("Could not confirm the save. Refresh your workspace to check.");
     } finally {
-      setSaving(false);
+      setSaveAction(null);
     }
   }
   function reviewProof(status: "approved" | "rejected") {
-    if (currentProof?.canReview) void persist(() => saveReview(currentProof.id, status, reason), "Review saved.");
+    if (!currentProof?.canReview) return;
+    void persist(status, () => saveReview(currentProof.id, status, reason), "Review saved.");
   }
   function clarifyProof(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (currentProof?.canClarify) void persist(() => saveClarification(currentProof.id, clarification), "Clarification saved. Your proof is ready for another review.");
+    if (!currentProof?.canClarify) return;
+    void persist(
+      "clarification",
+      () => saveClarification(currentProof.id, clarification),
+      "Clarification saved. Your proof is ready for another review.",
+    );
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${styles.workspace}`}>
       <a href="#workspace-content" className="skip-link">
         Skip to content
       </a>
       <aside className="sidebar">
         <Brand />
         <div className="workspace-label">WORKSPACE</div>
-        <nav aria-label="Main navigation">
-          <button
-            className={view === "overview" ? "nav-item active" : "nav-item"}
-            onClick={() => navigate("overview")}
-            aria-current={view === "overview" ? "page" : undefined}
-          >
-            <LayoutDashboard size={19} />
-            My pacts
-          </button>
-          <button
-            className={view === "history" ? "nav-item active" : "nav-item"}
-            onClick={() => navigate("history")}
-            aria-current={view === "history" ? "page" : undefined}
-          >
-            <History size={19} />
-            Submission history
-          </button>
-          <button
-            className={view === "reviews" ? "nav-item active" : "nav-item"}
-            onClick={() => navigate("reviews")}
-            aria-current={view === "reviews" ? "page" : undefined}
-          >
-            <CheckCheck size={19} />
-            Review queue<span className="nav-count">{reviewQueue.length}</span>
-          </button>
-        </nav>
+        <WorkspaceNav view={view} onNavigate={navigate} reviewCount={reviewQueue.length} />
         <div className="sidebar-bottom">
-          <div className="sidebar-note">
-            <button onClick={() => setModal("help")}>
-              <CircleHelp size={16} /> How it works <ArrowUpRight size={14} />
-            </button>
-          </div>
+          <Button
+            className={styles.help}
+            variant="ghost"
+            label="How it works"
+            icon={<CircleHelp size={17} aria-hidden />}
+            onClick={() => setModal("help")}
+          />
           <a className="profile profile-shortcut" href="/profile">
             <Avatar name={profile?.username ?? "You"} photo={profile?.photo} />
             <div>
@@ -261,16 +243,17 @@ export default function Workspace({
       <div className="main-shell">
         <header className="topbar">
           <div className="topbar-right">
-            <a href="/">Manage pacts and invitations</a>
-            <button
-              className="icon-button mobile-help"
-              aria-label="How it works"
-              onClick={() => setModal("help")}
-            >
-              <CircleHelp size={18} />
-            </button>
+            <Link href="/" hasUnderline={false}>Manage pacts and invitations</Link>
+            <span className="mobile-help">
+              <IconButton
+                variant="ghost"
+                label="How it works"
+                icon={<CircleHelp size={18} aria-hidden />}
+                onClick={() => setModal("help")}
+              />
+            </span>
             <a className="topbar-profile-link" href="/profile" aria-label="My profile">
-              <Avatar name={profile?.username ?? "You"} photo={profile?.photo} small />
+              <Avatar name={profile?.username ?? "You"} photo={profile?.photo} size={28} />
             </a>
           </div>
         </header>
@@ -281,25 +264,29 @@ export default function Workspace({
                 ? "My pacts"
                 : view === "history" ? "Submission history" : "Peer review"}
             </h1>
-            <a className="button primary" href="/?flow=create"><Plus size={18} /> Create a pact</a>
+            <Button
+              variant="primary"
+              label="Create a pact"
+              icon={<Plus size={18} aria-hidden />}
+              href="/?flow=create"
+            />
           </div>
 
           {notice && (
-            <div className="notice" role="status">
-              <Check size={17} />
-              <span>{notice}</span>
-              <button
-                aria-label="Dismiss notification"
-                onClick={() => setNotice("")}
-              >
-                <X size={16} />
-              </button>
-            </div>
+            <Banner
+              className={styles.notice}
+              status="success"
+              role="status"
+              title={notice}
+              isDismissable
+              dismissLabel="Dismiss notification"
+              onDismiss={() => setNotice("")}
+            />
           )}
 
           {view === "overview" ? (
             <section className="pact-list" aria-label="Habit pacts">
-              {pacts.length === 0 && <p>Create a pact or <a href="/?flow=join">join one with a friend</a> to start checking in.</p>}
+              {pacts.length === 0 && <p>Create a pact or <Link href="/?flow=join">join one with a friend</Link> to start checking in.</p>}
               {pacts.map((pact) => {
                 const mine = pact.checkIns.find((member) => member.mine);
                 const count = mine ? mine.pending + mine.approved + mine.rejected : 0;
@@ -317,10 +304,13 @@ export default function Workspace({
                       </div>
                       {pact.today && <p className="pact-timing">One approved proof per scheduled day · Submit before midnight ({zoneLabel(pact.timeZone)}) · Review closes 24 hours later</p>}
                     </div>
-                    <button className="button secondary"
-                      aria-label={`Submit proof for ${pact.name}`} onClick={() => openSubmission(pact.id)}>
-                      <Plus size={16} /> Submit proof
-                    </button>
+                    <Button
+                      label="Submit proof"
+                      aria-label={`Submit proof for ${pact.name}`}
+                      variant="secondary"
+                      icon={<Plus size={16} aria-hidden />}
+                      onClick={() => openSubmission(pact.id)}
+                    />
                     <div className="pact-check-ins">
                       <h3>{snapshotIsPast ? `Check-ins for ${date}` : "Today’s check-ins"}</h3>
                       {mine?.dayStatus === "off_schedule" && <p className="pact-timing">Practice proof you submit today appears in your history without check-in credit.</p>}
@@ -331,7 +321,7 @@ export default function Workspace({
                             <li key={member.memberId}>
                               {member.profile ? (
                                 <a className="profile-member-link" href={member.mine ? "/profile" : `/profiles/${member.profile.username}`}>
-                                  <Avatar name={member.profile.username} photo={member.profile.photo} small />
+                                  <Avatar name={member.profile.username} photo={member.profile.photo} size={28} />
                                   <strong>{member.label}</strong>
                                 </a>
                               ) : <strong>{member.label}</strong>}
@@ -367,36 +357,26 @@ export default function Workspace({
             </section>
           ) : (
             <section className="submissions-panel">
-              <div className="feed-toolbar">
-                <div className="filter-tabs" aria-label="Filter submissions">
-                  {[
-                    { value: "all", label: "Everyone" },
-                    ...(view !== "reviews"
-                      ? [
-                          { value: "mine", label: "My proofs" },
-                          { value: "pending", label: "Pending" },
-                        ]
-                      : []),
-                  ].map((tab) => (
-                    <button
-                      key={tab.value}
-                      aria-pressed={filter === tab.value}
-                      className={filter === tab.value ? "selected" : ""}
-                      onClick={() => setFilter(tab.value)}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-                <label className="search-box">
-                  <Search size={16} />
-                  <input
-                    aria-label="Search submissions"
-                    placeholder="Search proofs…"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                  />
-                </label>
+              <div className={styles.toolbar}>
+                {view === "history" && (
+                  <SegmentedControl label="Filter submissions" value={filter} onChange={setFilter}>
+                    <SegmentedControlItem value="all" label="Everyone" />
+                    <SegmentedControlItem value="mine" label="My proofs" />
+                    <SegmentedControlItem value="pending" label="Pending" />
+                  </SegmentedControl>
+                )}
+                <TextInput
+                  type="search"
+                  enterKeyHint="search"
+                  label="Search submissions"
+                  isLabelHidden
+                  placeholder="Search proofs…"
+                  startIcon={<Search size={16} aria-hidden />}
+                  value={query}
+                  onChange={setQuery}
+                  hasClear
+                  containerClassName={styles.search}
+                />
               </div>
               <div className="feed-column-labels" aria-hidden="true">
                 <span>SUBMISSION</span>
@@ -406,19 +386,16 @@ export default function Workspace({
               </div>
               <div className="proof-list" aria-live="polite">
                 {filtered.length === 0 ? (
-                  <div className="empty-state">
-                    <CheckCheck size={30} />
-                    <h3>
-                      {view === "reviews"
-                        ? "No proofs awaiting review."
-                        : "No submissions found."}
-                    </h3>
-                    <p>
-                      {view === "reviews"
-                        ? "Proof from friends appears here when it’s eligible for peer review."
-                        : "Try another search or share your first proof."}
-                    </p>
-                  </div>
+                  <EmptyState
+                    icon={<CheckCheck size={30} aria-hidden />}
+                    headingLevel={2}
+                    title={view === "reviews" && !normalizedQuery
+                      ? "No proofs awaiting review."
+                      : "No submissions found."}
+                    description={view === "reviews" && !normalizedQuery
+                      ? "Proof from friends appears here when it’s eligible for peer review."
+                      : normalizedQuery ? "Try another search." : "Try another filter or share your first proof."}
+                  />
                 ) : (
                   filtered.map((proof) => {
                     const pact = pacts.find((item) => item.id === proof.pactId);
@@ -453,7 +430,7 @@ export default function Workspace({
                           </div>
                         </div>
                         <div className="proof-author">
-                          <Avatar name={proof.authorProfile?.username ?? proof.author} photo={proof.authorProfile?.photo} small />
+                          <Avatar name={proof.authorProfile?.username ?? proof.author} photo={proof.authorProfile?.photo} size={28} />
                           <span>
                             <strong>
                               {proof.mine ? "You" : proof.author}
@@ -496,7 +473,7 @@ export default function Workspace({
             <ProofStatus proof={currentProof} />
           </div>
           <div className="detail-author">
-            <Avatar name={currentProof.authorProfile?.username ?? currentProof.author} photo={currentProof.authorProfile?.photo} small />
+            <Avatar name={currentProof.authorProfile?.username ?? currentProof.author} photo={currentProof.authorProfile?.photo} size={28} />
             <div>
               {currentProof.authorProfile ? (
                 <a className="profile-member-link" href={currentProof.mine ? "/profile" : `/profiles/${currentProof.authorProfile.username}`}>
@@ -552,69 +529,81 @@ export default function Workspace({
           )}
           {currentProof.canClarify && (
             <form className="proof-clarification" onSubmit={clarifyProof}>
-              <label>
-                Add clarification
-                <textarea rows={3} maxLength={1000} required value={clarification}
-                  onChange={(event) => setClarification(event.target.value)}
-                  placeholder="Explain what the reviewer should look for in your original proof." />
-              </label>
-              <p className="form-note">Clarify your original proof within 24 hours after the submission cutoff.</p>
-              <button type="submit" className="button primary" disabled={saving || !clarification.trim()}>Save clarification</button>
+              <TextArea
+                label="Add clarification"
+                description="Clarify your original proof within 24 hours after the submission cutoff."
+                rows={3}
+                htmlMaxLength={1000}
+                isRequired
+                isReadOnly={saving}
+                value={clarification}
+                onChange={setClarification}
+                placeholder="Explain what the reviewer should look for in your original proof."
+              />
+              <Button
+                className={styles.saveClarification}
+                type="submit"
+                label="Save clarification"
+                variant="primary"
+                isLoading={saveAction === "clarification"}
+                isDisabled={saving || !clarification.trim()}
+              />
             </form>
           )}
           {currentProof.mine && (
             <div className="modal-actions">
               {currentProof.posted ? (
-                <a className="button secondary" href="/profile">View on profile</a>
+                <Button variant="secondary" href="/profile" label="View on profile" />
               ) : profile ? (
-                <button type="button" className="button secondary" disabled={saving}
-                  onClick={() => void persist(() => postProof(currentProof.id), "Added to your profile as a private post.")}>
-                  <Plus size={16} aria-hidden="true" /> Add to profile
-                </button>
+                <Button
+                  variant="secondary"
+                  label="Add to profile"
+                  icon={<Plus size={16} aria-hidden />}
+                  isLoading={saveAction === "profile"}
+                  isDisabled={saving}
+                  onClick={() => void persist(
+                    "profile",
+                    () => postProof(currentProof.id),
+                    "Added to your profile as a private post.",
+                  )}
+                />
               ) : (
-                <a className="button secondary" href="/profile">Set up your profile</a>
+                <Button variant="secondary" href="/profile" label="Set up your profile" />
               )}
             </div>
           )}
-          {currentProof.mine && error && <p className="form-error" role="alert">{error}</p>}
           {currentProof.canReview && (
-            <>
-              <label>
-                Review note{" "}
-                <span className="muted">(required to request a revision)</span>
-                <textarea
-                  rows={3}
-                  value={reason}
-                  maxLength={1000}
-                  onChange={(event) => setReason(event.target.value)}
-                  placeholder="What went well? What could be clearer?"
-                />
-              </label>
-              {error && (
-                <p className="form-error" role="alert">
-                  {error}
-                </p>
-              )}
-              <p className="form-note">
-                Your review updates the proof’s status
-                immediately.
-              </p>
-              <div className="modal-actions">
-                <button
-                  className="button secondary"
-                  disabled={saving} onClick={() => reviewProof("rejected")}
-                >
-                  Request revision
-                </button>
-                <button
-                  className="button primary"
-                  disabled={saving} onClick={() => reviewProof("approved")}
-                >
-                  <Check size={17} />
-                  Approve proof
-                </button>
-              </div>
-            </>
+            <TextArea
+              containerClassName={styles.reviewNote}
+              label="Review note"
+              description="A note is required to request a revision. Your review updates the proof’s status immediately."
+              rows={3}
+              value={reason}
+              isReadOnly={saving}
+              htmlMaxLength={1000}
+              onChange={setReason}
+              placeholder="What went well? What could be clearer?"
+            />
+          )}
+          {error && <Banner className={styles.notice} status="error" role="alert" title={error} />}
+          {currentProof.canReview && (
+            <div className="modal-actions">
+              <Button
+                variant="secondary"
+                label="Request revision"
+                isLoading={saveAction === "rejected"}
+                isDisabled={saving}
+                onClick={() => reviewProof("rejected")}
+              />
+              <Button
+                variant="primary"
+                label="Approve proof"
+                icon={<Check size={17} aria-hidden />}
+                isLoading={saveAction === "approved"}
+                isDisabled={saving}
+                onClick={() => reviewProof("approved")}
+              />
+            </div>
           )}
         </Modal>
       )}
@@ -622,9 +611,13 @@ export default function Workspace({
       {modal === "help" && (
         <Modal title="How pacts work" close={closeModal}>
           <p>Create or join a pact, share your work, and review submissions from other members.</p>
-          <button className="button primary full-width" onClick={closeModal}>
-            Close
-          </button>
+          <Button
+            className={styles.closeHelp}
+            label="Close"
+            variant="primary"
+            width="100%"
+            onClick={closeModal}
+          />
         </Modal>
       )}
     </div>

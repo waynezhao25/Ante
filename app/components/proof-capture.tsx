@@ -1,6 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Button } from "@astryxdesign/core/Button";
+import { FormLayout } from "@astryxdesign/core/FormLayout";
+import { Grid } from "@astryxdesign/core/Grid";
+import { TextArea } from "@astryxdesign/core/TextArea";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { ToggleButton } from "@astryxdesign/core/ToggleButton";
 import { Camera, CaretsToAxisDashedVertical, Images, Monitor, Plus, SwitchCamera, Timer } from "lucide-react";
 import { BLANK_PROOF_VIDEO_ERROR } from "../lib/proof-video-content";
 import { PROOF_PHOTO_MAX_BYTES, PROOF_VIDEO_MAX_BYTES } from "../lib/proofs";
@@ -18,6 +24,40 @@ type Capture = { controller: AbortController; stream?: MediaStream; finish?: () 
 type DiscardIntent = "close" | "reset" | "refilm";
 type Draft = { file: File; url: string; id: string; video: boolean; source: Mode | "gallery" };
 const photos = ["image/jpeg", "image/png", "image/webp"];
+
+// Astryx forwards the native input ref but only TextArea exposes htmlMaxLength.
+function setTitleLimit(input: HTMLInputElement | null) {
+  if (input) input.maxLength = 120;
+}
+
+function ProofDetails({ saving }: { saving: boolean }) {
+  const [title, setTitle] = useState("");
+  const [note, setNote] = useState("");
+
+  return (
+    <FormLayout style={{ marginBlockStart: "var(--space-4)" }}>
+      <TextInput
+        ref={setTitleLimit}
+        label="Title"
+        htmlName="title"
+        value={title}
+        onChange={setTitle}
+        isOptional
+        isDisabled={saving}
+      />
+      <TextArea
+        label="Note"
+        htmlName="explanation"
+        rows={3}
+        htmlMaxLength={5000}
+        value={note}
+        onChange={setNote}
+        isOptional
+        isDisabled={saving}
+      />
+    </FormLayout>
+  );
+}
 
 export default function ProofCapture({ pactId, pactName, close, onSaved, proofChecksEnabled = false, directUploads = false }: {
   pactId: string;
@@ -341,8 +381,8 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
   return (
     <>
       <Modal title={`Submit proof · ${pactName}`} close={() => requestDiscard("close")} dismissDisabled={saving}
-        dismissOnBackdrop={false} className={largePreview ? "proof-time-lapse-dialog" : undefined}>
-        <form onSubmit={submit}>
+        dismissOnBackdrop={false} width={largePreview ? 864 : 580} className={largePreview ? "proof-time-lapse-dialog" : undefined}>
+        <form onSubmit={submit} aria-busy={saving}>
           {blankRecording && (
             <div className="proof-retake">
               <div role="alert">
@@ -351,8 +391,8 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
                   ? "Share the tab or window with your work and keep it visible while recording."
                   : "Keep your work visible in the camera frame while recording."}</p>
               </div>
-              <button ref={recordAgain} type="button" className="button primary"
-                onClick={() => requestDiscard("refilm")}>Record again</button>
+              <Button ref={recordAgain} type="button" label="Record again" variant="primary"
+                onClick={() => requestDiscard("refilm")} />
             </div>
           )}
           <section className="proof-capture" aria-label="Proof media">
@@ -390,25 +430,46 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
                 )}
                 <div className="proof-capture-actions">
                   {draft.source === "photo" && (
-                    <button type="button" className="button secondary" disabled={saving} onClick={() => {
+                    <Button label="Retake photo" isDisabled={saving} onClick={() => {
                       clearDraft();
                       void openCapture("photo");
-                    }}>Retake photo</button>
+                    }} />
                   )}
-                  <button type="button" className="button secondary" disabled={saving} onClick={() => requestDiscard("reset")}>
-                    {draft.video ? "Discard recording" : "Discard preview"}
-                  </button>
+                  <Button
+                    label={draft.video ? "Discard recording" : "Discard preview"}
+                    isDisabled={saving}
+                    onClick={() => requestDiscard("reset")}
+                  />
                 </div>
               </>
             ) : phase === "choose" ? (
               <>
                 <h3>Photo or video proof</h3>
-                <div className="proof-sources">
-                  <button type="button" className="button secondary" onClick={() => gallery.current?.click()}><Images size={17} /> Choose photo</button>
-                  <button type="button" className="button secondary" disabled={!capabilities.camera} onClick={() => void openCapture("photo")}><Camera size={17} /> Take photo</button>
-                  <button type="button" className="button secondary" disabled={!capabilities.timelapse} onClick={() => void openCapture("timelapse")}><Timer size={17} /> Camera time-lapse</button>
-                  <button type="button" className="button secondary" disabled={!capabilities.screen} onClick={() => void openCapture("screen")}><Monitor size={17} /> Screen time-lapse</button>
-                </div>
+                <Grid columns={{ minWidth: 188, max: 2 }} gap={2}>
+                  <Button
+                    label="Choose photo"
+                    icon={<Images size={16} aria-hidden="true" />}
+                    onClick={() => gallery.current?.click()}
+                  />
+                  <Button
+                    label="Take photo"
+                    icon={<Camera size={16} aria-hidden="true" />}
+                    isDisabled={!capabilities.camera}
+                    onClick={() => void openCapture("photo")}
+                  />
+                  <Button
+                    label="Camera time-lapse"
+                    icon={<Timer size={16} aria-hidden="true" />}
+                    isDisabled={!capabilities.timelapse}
+                    onClick={() => void openCapture("timelapse")}
+                  />
+                  <Button
+                    label="Screen time-lapse"
+                    icon={<Monitor size={16} aria-hidden="true" />}
+                    isDisabled={!capabilities.screen}
+                    onClick={() => void openCapture("screen")}
+                  />
+                </Grid>
                 <p className="proof-capture-note">JPEG, PNG or WebP up to 5 MB. Recordings are silent. Screen recording requires a supported desktop browser.</p>
               </>
             ) : (
@@ -417,52 +478,62 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
                 {(phase === "camera" || phase === "timelapse") && (
                   <div className="proof-capture-actions camera-options">
                     {alternateCameras.length > 0 && (
-                      <button type="button" className="button secondary" onClick={switchCamera}>
-                        <SwitchCamera size={16} aria-hidden="true" /> Switch camera
-                      </button>
+                      <Button
+                        label="Switch camera"
+                        icon={<SwitchCamera size={16} aria-hidden="true" />}
+                        onClick={switchCamera}
+                      />
                     )}
-                    <button type="button" className="button secondary mirror-camera" aria-pressed={mirrored}
-                      onClick={() => setMirrored((current) => !current)}>
-                      <CaretsToAxisDashedVertical size={16} aria-hidden="true" /> Mirror image
-                    </button>
+                    <ToggleButton
+                      label="Mirror image"
+                      icon={<CaretsToAxisDashedVertical size={16} aria-hidden="true" />}
+                      isPressed={mirrored}
+                      onPressedChange={setMirrored}
+                    />
                   </div>
                 )}
                 <div className="proof-capture-actions">
-                  <button type="button" className="button secondary" onClick={() => requestDiscard("reset")}>Cancel capture</button>
-                  {phase === "camera" && <button type="button" className="button primary" onClick={() => void capturePhoto()}>Capture photo</button>}
-                  {phase === "timelapse" && <button type="button" className="button primary" onClick={() => {
-                    if (capture.current && camera.current) void recordTimeLapse(capture.current, camera.current, "timelapse");
-                  }}>Start time-lapse</button>}
+                  <Button label="Cancel capture" onClick={() => requestDiscard("reset")} />
+                  {phase === "camera" && (
+                    <Button label="Capture photo" variant="primary" onClick={() => void capturePhoto()} />
+                  )}
+                  {phase === "timelapse" && (
+                    <Button label="Start time-lapse" variant="primary" onClick={() => {
+                      if (capture.current && camera.current) void recordTimeLapse(capture.current, camera.current, "timelapse");
+                    }} />
+                  )}
                   {(phase === "sampling" || phase === "screen") && (
-                    <button type="button" className="button primary" onClick={() => capture.current?.finish?.()}>Stop recording</button>
+                    <Button label="Stop recording" variant="primary" onClick={() => capture.current?.finish?.()} />
                   )}
                 </div>
               </>
             )}
           </section>
 
-          <label>Title <span className="muted">(optional)</span><input name="title" maxLength={120} disabled={saving} /></label>
-          <label>Note <span className="muted">(optional)</span><textarea name="explanation" rows={3} maxLength={5000} disabled={saving} /></label>
+          <ProofDetails saving={saving} />
           <p className="form-note">Review your preview before you save. Only members of this pact can view your saved proof.</p>
           {proofChecksEnabled && <p className="form-note">Ante sends your photo or a few video frames to OpenAI for the proof check.</p>}
           {error && <p className="form-error" role="alert">{error}</p>}
           <div className="modal-actions">
-            <button type="button" className="button secondary" disabled={saving} onClick={() => requestDiscard("close")}>Cancel</button>
-            <button className="button primary" type="submit" disabled={!previewReady || Boolean(blankRecording) || saving}>
-              <Plus size={17} /> {saving ? "Saving proof…" : "Save proof"}
-            </button>
+            <Button label="Cancel" isDisabled={saving} onClick={() => requestDiscard("close")} />
+            <Button
+              label="Save proof"
+              variant="primary"
+              type="submit"
+              icon={<Plus size={16} aria-hidden="true" />}
+              isDisabled={!previewReady || Boolean(blankRecording) || saving}
+              isLoading={saving}
+            />
           </div>
         </form>
       </Modal>
       {discardIntent && (
         <Modal title="Discard this recording?" close={() => setDiscardIntent(null)}
-          dismissOnBackdrop={false} className="proof-discard-dialog">
+          dismissOnBackdrop={false} width={450} className="proof-discard-dialog">
           <p>Your recording will be deleted. You’ll need to record it again.</p>
           <div className="modal-actions">
-            <button type="button" className="button secondary" autoFocus onClick={() => setDiscardIntent(null)}>Keep recording</button>
-            <button type="button" className="button primary" onClick={() => discard(discardIntent)}>
-              {discardIntent === "refilm" ? "Discard and record again" : "Discard recording"}
-            </button>
+            <Button label="Keep recording" data-autofocus="true" onClick={() => setDiscardIntent(null)} />
+            <Button label={discardIntent === "refilm" ? "Discard and record again" : "Discard recording"} variant="destructive" onClick={() => discard(discardIntent)} />
           </div>
         </Modal>
       )}

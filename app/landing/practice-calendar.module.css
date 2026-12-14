@@ -1,0 +1,174 @@
+.calendar {
+  --muted: color-mix(in srgb, var(--ink) 70%, var(--paper));
+  --peach: color-mix(in srgb, var(--accent) 24%, var(--paper));
+  --shade: color-mix(in srgb, var(--accent) 48%, var(--ink));
+  container-type: inline-size;
+  min-width: 0;
+  color: var(--ink);
+}
+
+.scene {
+  padding: clamp(16px, 6cqi, 34px) clamp(10px, 8cqi - 12px, 38px);
+  border-radius: clamp(20px, 5cqi, 30px);
+  background:
+    radial-gradient(ellipse at 100% 0, var(--paper), transparent 64%),
+    radial-gradient(ellipse at 18% 126%, color-mix(in srgb, var(--accent) 64%, var(--paper)), transparent 68%),
+    linear-gradient(135deg, var(--peach), color-mix(in srgb, var(--accent) 10%, var(--paper)));
+}
+
+.panel {
+  display: grid;
+  gap: clamp(14px, 3.4cqi, 18px);
+  max-width: 426px;
+  margin: 0 auto;
+  padding: clamp(14px, 4.5cqi, 24px);
+  border: 1px solid color-mix(in srgb, var(--paper) 84%, transparent);
+  border-radius: clamp(16px, 4cqi, 23px);
+  background: color-mix(in srgb, var(--paper) 76%, transparent);
+  backdrop-filter: blur(22px);
+  box-shadow:
+    0 2px 3px color-mix(in srgb, var(--shade) 4%, transparent),
+    0 14px 32px -10px color-mix(in srgb, var(--shade) 22%, transparent);
+  font: 500 clamp(0.8125rem, 2.7cqi, 0.875rem)/1.4 var(--font-body);
+}
+
+.caption,
+.total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+}
+
+.caption strong,
+.total strong {
+  font-size: clamp(1rem, 3.6cqi, 1.1875rem);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+
+.caption span {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.choices {
+  --color-background-surface: var(--paper);
+  --text-label-size: clamp(.8125rem, 3.4cqi, .875rem);
+  min-width: 0;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  justify-items: center;
+  gap: clamp(5px, 1.7cqi, 9px);
+  color: var(--muted);
+  font-size: clamp(0.6875rem, 2.4cqi, 0.8125rem);
+  text-align: center;
+}
+
+.day {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  max-height: 38px;
+  border-radius: clamp(6px, 1.8cqi, 10px);
+  background: color-mix(in srgb, var(--shade) 8%, transparent);
+}
+
+.day::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(155deg, var(--accent), color-mix(in srgb, var(--accent) 87%, var(--ink)));
+  box-shadow: inset 0 1px color-mix(in srgb, var(--paper) 30%, transparent);
+}
+
+.day svg {
+  position: relative;
+  width: clamp(14px, 3.6cqi, 19px);
+  height: auto;
+  color: var(--paper);
+}
+
+.day::before,
+.day svg {
+  opacity: 0;
+  transform: scale(0.84);
+  transition: opacity 180ms ease, transform 270ms var(--ease-out);
+}
+
+.day[data-done="true"]::before,
+.day[data-done="true"] svg {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.total {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.total strong {
+  color: var(--ink);
+}
+
+.details {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@container (max-width: 21rem) {
+  .choices button {
+    padding-inline: 4px;
+  }
+
+  .choices button > span:has(svg) {
+    display: none;
+  }
+
+  .caption span {
+    font-size: 0.75rem;
+  }
+}
+
+@container (max-width: 15rem) {
+  .suffix {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .day::before,
+  .day svg {
+    transition: none;
+  }
+
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .panel {
+    background: var(--paper);
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  .panel,
+  .day {
+    outline: 1px solid var(--ink);
+  }
+
+  .day[data-done="true"]::before {
+    background: var(--ink);
+  }
+}

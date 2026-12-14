@@ -1,0 +1,13 @@
+.canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+
+/* The static glyph pattern is visible with JavaScript or Canvas disabled. */
+.canvas:not([data-ready]) {
+  background: center / contain no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cdefs%3E%3Cpattern id='a' width='65' height='36' patternUnits='userSpaceOnUse'%3E%3Cg font-family='monospace' font-size='13' font-weight='700' fill='%23F15025'%3E%3Ctext y='11'%3E+%25Ox17**%3C/text%3E%3Ctext y='23'%3E@*1%23+oO%25%3C/text%3E%3Ctext y='35'%3Ex~%23@7:1/%3C/text%3E%3C/g%3E%3C/pattern%3E%3C/defs%3E%3Cpath fill='url(%23a)' fill-rule='evenodd' d='M216 27 C298 60 365 141 319 241 C365 221 382 161 370 130 C418 184 458 270 423 361 C385 459 291 498 192 463 C108 433 63 357 85 271 C99 219 139 192 147 140 C177 175 178 221 165 248 C207 223 261 138 216 27ZM233 443 C193 424 167 380 184 336 C197 303 220 291 231 265 C237 290 230 311 222 327 C264 312 301 253 276 189 C327 232 353 312 319 360 C338 356 352 335 358 322 C365 385 306 457 233 443ZM246 435 C214 409 226 381 249 353 C273 323 280 303 273 283 C323 337 303 399 246 435Z'/%3E%3C/svg%3E");
+}

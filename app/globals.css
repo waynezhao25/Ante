@@ -17,8 +17,6 @@
   --accent-ink: #a73a1c;
   --accent-wash: #fae6de;
   --accent-line: rgb(167 58 28 / 18%);
-  --practice-filled: #c7350d;
-  --practice-empty: #ead4c9;
   --success-ink: #32624a;
   --success-wash: #e9efe4;
   --rule: rgba(64, 37, 24, 0.13);
@@ -1248,15 +1246,6 @@ dialog::backdrop {
   border-top: 1px solid var(--rule);
 }
 .proof-assessment p { margin-top: var(--space-1); overflow-wrap: anywhere; white-space: pre-wrap; }
-.pact-setup-timing { margin: 0; }
-
-.account-shell { max-width: 700px; padding: var(--space-6); }
-.account-shell header, .account-actions { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
-.account-shell header { justify-content: space-between; margin-bottom: clamp(40px, 10vh, 100px); }
-.account-shell .brand { margin: 0; }
-.account-shell > p, .account-shell > form, .account-shell > .account-actions { margin: var(--space-5) 0; }
-.account-shell > form { display: grid; gap: var(--space-4); max-width: 420px; }
-.account-shell small { display: block; overflow-wrap: anywhere; }
 .google-signin-button {
   justify-self: start;
   min-height: 44px;
@@ -1264,104 +1253,6 @@ dialog::backdrop {
   border-radius: var(--radius-sm);
 }
 .google-signin-button img { display: block; }
-
-.account-shell:has(.onboarding) {
-  max-width: 1160px;
-  margin-inline: auto;
-  padding-inline: clamp(20px, 5vw, 64px);
-}
-.onboarding {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  align-items: center;
-  gap: clamp(36px, 6vw, 80px);
-}
-.onboarding-copy h1 {
-  max-width: 9ch;
-  font: 500 clamp(52px, 6.8vw, 88px)/0.99 var(--font-editorial);
-  letter-spacing: -0.04em;
-}
-.onboarding-copy > p {
-  margin: 20px 0 28px;
-  max-width: 32ch;
-  font-size: 19px;
-  color: var(--ink-secondary);
-}
-.onboarding-demo {
-  display: inline-block;
-  margin-top: 18px;
-  color: var(--accent-ink);
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-.practice-diagram {
-  margin: 0;
-  padding: clamp(20px, 3.5vw, 44px);
-  border: 1px solid var(--accent-line);
-  border-radius: var(--radius-lg);
-  background: var(--accent-wash);
-}
-.practice-diagram h2 { font: 500 clamp(28px, 3vw, 38px)/1.1 var(--font-editorial); }
-.practice-diagram p { margin-top: 10px; color: var(--ink-secondary); }
-.practice-comparison { margin-block: 24px; }
-.practice-phase { display: grid; font-size: 18px; }
-.practice-phase strong { grid-area: 1 / 1; }
-.phase-before { opacity: 0; }
-.practice-calendar {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: clamp(4px, 0.6vw, 8px);
-  margin-top: 12px;
-}
-.practice-calendar span {
-  text-align: center;
-  font: 12px/1.6 var(--font-code);
-  color: var(--ink-secondary);
-}
-.practice-calendar i, .practice-legend i {
-  aspect-ratio: 1;
-  border-radius: 4px;
-  background: var(--practice-empty);
-}
-.practice-calendar i:not([data-practice="missed"]), .practice-legend i[data-solved="true"] { background: var(--practice-filled); }
-.practice-summary { font-size: 13px; }
-@media (prefers-reduced-motion: no-preference) {
-  .practice-comparison { --cycle: 20s; }
-  .phase-before { animation: practice-before var(--cycle) step-end infinite; }
-  .phase-after { animation: practice-after var(--cycle) step-end infinite; }
-  .practice-calendar i[data-practice="added"] {
-    animation: practice-day var(--cycle) ease-in-out infinite both;
-  }
-}
-/* The phase switches first, then the staggered cells catch up. */
-@keyframes practice-before {
-  0%, 65%, 100% { opacity: 1; }
-  20% { opacity: 0; }
-}
-@keyframes practice-after {
-  0%, 65%, 100% { opacity: 0; }
-  20% { opacity: 1; }
-}
-@keyframes practice-day {
-  0%, 20%, 70%, 100% { background-color: var(--practice-empty); }
-  25%, 65% { background-color: var(--practice-filled); }
-}
-.practice-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  padding-top: 14px;
-  border-top: 1px solid var(--accent-line);
-  font-size: 12px;
-  color: var(--ink-secondary);
-}
-.practice-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.practice-legend i { width: 11px; }
-@media (max-width: 760px) {
-  .onboarding { grid-template-columns: 1fr; }
-  .account-shell:has(.onboarding) header { margin-bottom: 36px; }
-  .onboarding-copy h1 { max-width: none; }
-}
 
 .avatar > img {
   width: 100%;

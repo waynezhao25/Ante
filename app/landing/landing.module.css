@@ -1,0 +1,259 @@
+.site {
+  --ink-secondary: #5d5b59;
+  --rule: rgb(10 10 10 / 11%);
+  --gutter: clamp(24px, 7vw, 116px);
+  --content: 1280px;
+  --section: clamp(72px, 8.5vw, 124px);
+  --curve: cubic-bezier(.25, 1, .5, 1);
+  --glass: rgb(251 247 243 / 82%);
+  --blur: saturate(140%) blur(24px);
+  font-size: 16px;
+}
+
+:global(html):has(.site) {
+  --header: 76px;
+  scroll-padding-top: var(--header);
+}
+
+.header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 10;
+  background-color: var(--glass);
+  backdrop-filter: var(--blur);
+  box-shadow: inset 0 -1px rgb(10 10 10 / 7%);
+}
+
+.bar, .landing {
+  width: min(var(--content), 100% - 2 * var(--gutter));
+  max-width: none;
+  padding: 0;
+  margin-inline: auto;
+}
+
+.bar {
+  flex-wrap: nowrap;
+  height: var(--header);
+}
+
+.site :global(.brand) {
+  gap: 8px;
+  margin: 0;
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -.05em;
+  min-height: 44px;
+}
+
+.site :global(.brand-mark) {
+  width: 30px;
+  height: 30px;
+  border-radius: 0;
+}
+
+.links {
+  display: flex;
+  align-items: center;
+  gap: clamp(4px, 1.25vw, 18px);
+}
+
+.links a { font-size: 15px; color: var(--ink); }
+.mobile { display: none; }
+.signIn {
+  min-width: 96px;
+  font-size: 15px;
+  color: var(--paper);
+  background-color: var(--ink);
+}
+
+.hero, .how, .faq {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+}
+
+.hero {
+  gap: 2%;
+  min-height: calc(100svh - var(--header));
+  padding-block: clamp(28px, 4svh, 56px) clamp(38px, 7svh, 92px);
+}
+
+.intro h1 {
+  max-width: none;
+  font: 400 clamp(54px, 7.75vw, 112px)/.98 var(--font-editorial);
+  letter-spacing: -.055em;
+}
+
+.intro p, .steps p, .faq p {
+  color: var(--ink-secondary);
+  line-height: 1.55;
+}
+
+.intro p {
+  max-width: 38ch;
+  margin-block: 30px 36px;
+  font-size: clamp(17px, 1.45vw, 20px);
+  letter-spacing: -.012em;
+}
+
+.landing .join {
+  height: 54px;
+  padding-inline: 30px;
+  font-size: 16px;
+  border-radius: 8px;
+  background-image: linear-gradient(180deg, rgb(251 247 243 / 10%), transparent 82%);
+}
+
+.art {
+  position: relative;
+  min-width: 0;
+  width: 108%;
+  justify-self: center;
+  background: radial-gradient(ellipse, rgb(241 80 37 / 4%), transparent 70%);
+}
+
+.how, .faq, .footer {
+  padding-block: var(--section);
+}
+
+.faq, .footer {
+  border-top: 1px solid var(--rule);
+}
+
+.how { column-gap: 8%; }
+
+.landing h2 {
+  font: 400 clamp(42px, 4.8vw, 66px)/1.04 var(--font-editorial);
+  letter-spacing: -.05em;
+}
+
+.steps {
+  max-width: 435px;
+  margin: 42px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.steps li {
+  position: relative;
+  padding-left: 48px;
+  counter-increment: step;
+}
+
+.steps li + li { margin-top: 30px; }
+
+.steps li::before {
+  content: counter(step, decimal-leading-zero);
+  position: absolute;
+  left: 0;
+  top: 4px;
+  font: 500 14px/1.5 var(--font-code);
+  color: var(--accent-ink);
+}
+
+.landing h3, .faq :global(.astryx-collapsible-trigger) {
+  font-family: var(--font-body);
+  font-weight: 600;
+  letter-spacing: -.022em;
+}
+
+.landing h3 { font-size: 20px; }
+.steps p { margin-top: 5px; }
+
+.faq {
+  align-items: start;
+  grid-template-columns: 40% 1fr;
+  gap: 7%;
+}
+
+.faq :global(.astryx-collapsible-group) {
+  border-block: 1px solid var(--rule);
+}
+
+.faq :global(.astryx-collapsible-trigger) {
+  gap: 20px;
+  padding-block: 23px;
+  font-size: clamp(17px, 1.5vw, 20px);
+  line-height: 1.35;
+}
+.faq p { padding-right: 38px; }
+.steps p, .faq p, .account > p { font-size: 16px; }
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 44px;
+  gap: 28px;
+}
+
+.account {
+  max-width: 700px;
+  margin-inline: auto;
+  padding: clamp(54px, 8vw, 112px) var(--gutter) 80px;
+  box-sizing: content-box;
+  overflow-wrap: anywhere;
+}
+
+.entry { max-width: 420px; }
+.account h1 {
+  max-width: none;
+  font-size: clamp(34px, 6.8vw, 44px);
+  letter-spacing: -.045em;
+  overflow-wrap: anywhere;
+}
+
+.account > p { color: var(--ink-secondary); }
+.error, .account > p, .account > form, .accountActions { margin-block: 20px; }
+.error, .account small { overflow-wrap: anywhere; }
+.account > form { display: grid; gap: 22px; max-width: 420px; }
+.account > form > :global(.astryx-form-layout) { gap: 18px; }
+.account small { color: var(--ink-secondary); }
+.account input { font-size: max(16px, var(--text-body-size)); }
+.account :global(.astryx-link) { font-size: 15px; font-weight: 600; }
+
+@media (hover: hover) {
+  .links a:hover { color: var(--accent-ink); }
+  .signIn:hover { background-color: #312f2d; }
+  .join:hover { background-color: var(--accent-hover); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :global(html):has(.site) { scroll-behavior: smooth; }
+}
+
+@media (max-width: 960px) {
+  .site { --gutter: 5.5vw; }
+  .how { column-gap: 5%; }
+  .steps { margin-top: 32px; }
+  .steps li { padding-left: 36px; }
+  .steps li + li { margin-top: 22px; }
+  .faq { grid-template-columns: 38% 1fr; gap: 4%; }
+}
+
+@media (max-width: 740px) {
+  :global(html):has(.site) { --header: 66px; }
+  .site { --gutter: clamp(20px, 6vw, 40px); --section: 64px; }
+  .site :global(.brand) { font-size: 25px; gap: 6px; }
+  .site :global(.brand-mark) { width: 27px; height: 27px; }
+  .links { display: none; }
+  .signIn { min-width: 84px; height: 40px; font-size: 14px; }
+  .mobile { display: flex; }
+  .hero, .how, .faq { grid-template-columns: minmax(0, 1fr); }
+  .hero { padding-block: 48px 36px; gap: 24px; align-content: center; }
+  .intro h1 { font-size: clamp(47px, 15.35vw, 84px); }
+  .intro p { margin-block: 22px 28px; font-size: 17px; }
+  .landing .join { height: 50px; padding-inline: 26px; font-size: 16px; }
+  .art { width: min(100%, 430px); }
+  .how, .faq { gap: 36px; }
+  .steps { max-width: none; }
+  .landing h2 { font-size: clamp(38px, 10vw, 52px); }
+  .faq :global(.astryx-collapsible-trigger) { padding-block: 20px; }
+  .faq p { padding-right: 12px; }
+  .footer { align-items: flex-start; flex-direction: column; }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .site { --glass: var(--paper); --blur: none; --ink-secondary: var(--ink); }
+}

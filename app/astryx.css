@@ -1,0 +1,74 @@
+/* Keep the same values in the document, the Theme wrapper and portalled UI. */
+:root, [data-astryx-theme="neutral"] {
+  --font-family-body: var(--font-body);
+  --font-family-heading: var(--font-editorial);
+  --font-family-code: var(--font-code);
+  --color-background-body: var(--paper);
+  --color-background-surface: var(--sheet);
+  --color-background-card: var(--sheet);
+  --color-background-popover: var(--sheet);
+  --color-background-muted: var(--paper-inset);
+  --color-text-primary: var(--ink);
+  --color-text-secondary: var(--ink-secondary);
+  --color-icon-primary: var(--ink);
+  --color-icon-secondary: var(--ink-secondary);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--ink);
+  --color-accent-muted: var(--accent-wash);
+  --color-text-accent: var(--accent-ink);
+  --color-icon-accent: var(--accent-ink);
+  --color-neutral: rgb(10 10 10 / 6%);
+  --color-overlay: rgb(10 10 10 / 35%);
+  --color-border: var(--rule);
+  --color-border-emphasized: var(--control-border);
+  --color-border-control: color-mix(in srgb, var(--ink) 47%, var(--paper));
+  --color-shadow: rgb(10 10 10 / 10%);
+  --color-info: var(--accent);
+  --color-on-info: var(--ink);
+  --color-info-muted: var(--accent-wash);
+  --color-text-info: var(--accent-ink);
+  --color-on-info-muted: var(--accent-ink);
+  --color-text-success: var(--success-ink);
+  --color-success-muted: var(--success-wash);
+  --color-on-success-muted: var(--success-ink);
+  --color-text-warning: var(--pending-ink);
+  --color-warning-muted: var(--pending-wash);
+  --color-on-warning-muted: var(--pending-ink);
+  --color-error: var(--revision-ink);
+  --color-text-error: var(--revision-ink);
+  --color-error-muted: var(--revision-wash);
+  --color-on-error-muted: var(--revision-ink);
+  --color-on-error: var(--sheet);
+  --focus-outline-color: var(--accent-ink);
+  --shadow-inset-hover: inset 0 0 0 2px var(--accent-line);
+  --shadow-inset-selected: inset 0 0 0 2px var(--accent-ink);
+  --radius-inner: var(--radius-sm);
+  --radius-element: var(--radius-md);
+  --radius-container: var(--radius-lg);
+  --size-element-sm: 36px;
+  --size-element-md: 44px;
+  --size-element-lg: 48px;
+  --ease-standard: var(--ease-out);
+}
+
+.astryx-button {
+  border-radius: 7px;
+  font-weight: 600;
+}
+.astryx-button[data-variant="primary"] {
+  box-shadow: inset 0 1px 1px rgb(251 247 243 / 22%),
+    inset 0 0 0 1px rgb(10 10 10 / 6%), 0 2px 3px rgb(10 10 10 / 5%);
+}
+.astryx-button[data-size="lg"] {
+  font-size: max(15px, var(--text-label-size));
+}
+
+.astryx-segmented-control, .astryx-segmented-control-item {
+  border-radius: var(--radius-full);
+}
+
+@media (max-width: 760px) {
+  .astryx-field :is(input, textarea, select) {
+    font-size: max(16px, var(--text-body-size));
+  }
+}

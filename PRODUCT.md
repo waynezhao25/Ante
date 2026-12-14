@@ -59,7 +59,9 @@ The MVP excludes solo or public pacts, LeetCode account integration, and time-ba
 
 ## Brand Commitments
 
-The product name is **Ante**. Interface copy names habits, actions, and progress directly. The audience direction is younger users; it does not establish a specific visual style or require slang. The app mark pairs four rising near-black circles with a blaze-orange square. The UI uses these colors for the brand and primary actions.
+The product name is **Ante**. Interface copy names habits, actions, and progress directly. The everyday palette uses Flame `#F15025`, Paper `#FBF7F3` and Ink `#0A0A0A`. The header pairs four rising orange dots on a transparent background with the orange Ante wordmark. Primary buttons use dark text on orange. Status colors distinguish review outcomes alongside text labels.
+
+The app uses Astryx components with the neutral theme. [Global styles](app/globals.css) define the palette, spacing and local font stacks. [Astryx overrides](app/astryx.css) apply them to controls and dialogs. Headings prefer Iowan Old Style and body text prefers Avenir Next. Both use fonts installed on the device, with system fallbacks.
 
 ## Evidence on Hand
 

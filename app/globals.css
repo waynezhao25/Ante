@@ -1,3 +1,8 @@
+@import "@astryxdesign/core/reset.css";
+@import "@astryxdesign/core/astryx.css";
+@import "@astryxdesign/theme-neutral/theme.css";
+@import "./astryx.css";
+
 :root {
   color-scheme: light;
   --paper: #fbf7f3;
@@ -7,11 +12,11 @@
   --ink-secondary: #62534b;
   --ink-muted: #6e5d53;
   --ink-faint: #9e887c;
-  --accent: #ff4000;
-  --accent-hover: #f63d00;
-  --accent-ink: #a32d0b;
-  --accent-wash: #fff0e7;
-  --accent-line: rgba(163, 45, 11, 0.18);
+  --accent: #f15025;
+  --accent-hover: #e64d24;
+  --accent-ink: #a73a1c;
+  --accent-wash: #fae6de;
+  --accent-line: rgb(167 58 28 / 18%);
   --practice-filled: #c7350d;
   --practice-empty: #ead4c9;
   --success-ink: #32624a;
@@ -47,6 +52,9 @@
 * {
   box-sizing: border-box;
 }
+html {
+  scrollbar-gutter: stable;
+}
 ::selection {
   background: var(--accent);
   color: var(--ink);
@@ -58,46 +66,47 @@ body {
   font: 14px/1.5 var(--font-body);
   -webkit-font-smoothing: antialiased;
 }
-button,
-input,
-textarea,
-select {
-  font: inherit;
-  color: inherit;
-}
-button,
-a,
-input,
-textarea,
-select {
-  -webkit-tap-highlight-color: transparent;
-}
-button {
-  border: 0;
-  background: none;
-  cursor: pointer;
-}
-a {
-  color: inherit;
-  text-decoration: none;
-}
-button,
-a {
-  transition:
-    transform 140ms var(--ease-out),
-    opacity 140ms var(--ease-out);
-}
-button:active:not(:disabled),
-.button:active:not(:disabled) {
-  transform: scale(0.98);
-}
-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-:focus-visible {
-  outline: 2px solid var(--control-focus);
-  outline-offset: 4px;
+@layer reset {
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+  }
+  button,
+  a,
+  input,
+  textarea,
+  select {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button {
+    border: 0;
+    background: none;
+    cursor: pointer;
+  }
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+  button,
+  a {
+    transition:
+      transform 140ms var(--ease-out),
+      opacity 140ms var(--ease-out);
+  }
+  button:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 2px solid var(--control-focus);
+    outline-offset: 4px;
+  }
 }
 h1,
 h2,
@@ -121,9 +130,6 @@ small {
 }
 .muted {
   color: var(--ink-muted);
-}
-.full-width {
-  width: 100%;
 }
 .skip-link {
   position: fixed;
@@ -158,6 +164,7 @@ small {
   border-right: 1px solid var(--rule);
 }
 .brand {
+  color: var(--accent);
   display: flex;
   align-items: center;
   width: fit-content;
@@ -169,7 +176,6 @@ small {
 }
 .brand-mark {
   display: block;
-  border-radius: var(--radius-sm);
 }
 .workspace-label {
   display: block;
@@ -586,44 +592,46 @@ h1 {
   border-color: var(--accent-ink);
   color: var(--sheet);
 }
-input,
-textarea,
-select {
-  width: 100%;
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-sm);
-  padding: var(--space-3);
-  min-height: 44px;
-  background: var(--control-bg);
-  outline: none;
-}
-input::placeholder,
-textarea::placeholder {
-  color: var(--ink-muted);
-  opacity: 1;
-}
-input:focus,
-textarea:focus,
-select:focus {
-  outline: 2px solid var(--control-focus);
-  outline-offset: 2px;
-}
-textarea {
-  resize: vertical;
-}
-label {
-  display: block;
-  font-size: 12px;
-  font-weight: 500;
-}
-label input,
-label textarea,
-label select {
-  margin-top: var(--space-2);
-}
-label + label,
-.form-row + label {
-  margin-top: var(--space-5);
+@layer reset {
+  input,
+  textarea,
+  select {
+    width: 100%;
+    border: 1px solid var(--control-border);
+    border-radius: var(--radius-sm);
+    padding: var(--space-3);
+    min-height: 44px;
+    background: var(--control-bg);
+    outline: none;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--ink-muted);
+    opacity: 1;
+  }
+  input:focus,
+  textarea:focus,
+  select:focus {
+    outline: 2px solid var(--control-focus);
+    outline-offset: 2px;
+  }
+  textarea {
+    resize: vertical;
+  }
+  label {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  label input,
+  label textarea,
+  label select {
+    margin-top: var(--space-2);
+  }
+  label + label,
+  .form-row + label {
+    margin-top: var(--space-5);
+  }
 }
 .notice {
   display: flex;

@@ -5,10 +5,14 @@ import { isScheduled, memberStart, pactCutoff, reviewDeadline, scheduleFromRow, 
 import { dayKey, type Assessment } from "../lib/proofs";
 import { transaction } from "./postgres";
 
+// Only server-controlled synthetic fixtures opt in. User submissions default to no job.
+export type ShadowPipeline = "synthetic-v1" | null;
+
 export async function storeCapturedProof(
   sql: Pool | PoolClient, pactId: number, authorId: number,
   capture: ProofFields & { contentType: ProofContentType } & ({ bytes: Buffer } | { objectKey: string }),
   submittedAt: number, assessment: "pending" | "unavailable" = "unavailable",
+  pipeline: ShadowPipeline = null,
 ) {
   const { rows: [row] } = await sql.query<ScheduleRow & { joined_at: string | null }>(`
     SELECT p.time_zone, p.first_day::text, p.tracking_from::text, p.days, p.frequency, p.started, m.joined_at
@@ -21,6 +25,7 @@ export async function storeCapturedProof(
   const day = dayKey(submittedAt, schedule.timeZone);
   const eligible = day >= memberStart(schedule, row.joined_at) && isScheduled(schedule, day);
   const cutoff = pactCutoff(day, schedule.timeZone);
+  const reviewVersion = eligible && assessment === "unavailable" ? pipeline : null;
   const { rows: [result] } = await sql.query<{ member: boolean; proof_id: number | null }>(`
     WITH membership AS (
       SELECT p.activity FROM pacts p JOIN members m ON m.pact=p.id
@@ -37,11 +42,19 @@ export async function storeCapturedProof(
     ), stored AS (
       INSERT INTO proof_media (id, bytes, object_key)
       SELECT COALESCE(image_key, video_key), $9, $15 FROM submitted
+    ), review_job AS (
+      INSERT INTO proof_review_jobs (
+        proof_id, pipeline_version
+      )
+      SELECT id, $16::text
+      FROM submitted
+      WHERE $16::text IS NOT NULL
     )
     SELECT EXISTS (SELECT 1 FROM membership) AS member, (SELECT id FROM submitted) AS proof_id
   `, [pactId, authorId, capture.submissionId, capture.title, capture.explanation,
     submittedAt, capture.contentType, randomUUID(), "bytes" in capture ? capture.bytes : null,
-    day, eligible ? day : null, cutoff, reviewDeadline(cutoff), assessment, "objectKey" in capture ? capture.objectKey : null]);
+    day, eligible ? day : null, cutoff, reviewDeadline(cutoff), assessment,
+    "objectKey" in capture ? capture.objectKey : null, reviewVersion]);
   return { member: result.member, proofId: result.proof_id };
 }
 

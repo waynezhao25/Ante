@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type { ProofContentType, ProofFields } from "../lib/proof-media";
 import { transaction } from "./postgres";
-import { storeCapturedProof } from "./proof-media";
+import { storeCapturedProof, type ShadowPipeline } from "./proof-media";
 
 type Submission = { pactId: number; authorId: number; submissionId: string };
 
@@ -78,7 +78,10 @@ export function findProofUpload(sql: Pool, submission: Submission) {
   });
 }
 
-export function finishProofUpload(sql: Pool, submission: Submission, fields: ProofFields, verified: ProofUpload) {
+export function finishProofUpload(
+  sql: Pool, submission: Submission, fields: ProofFields, verified: ProofUpload,
+  pipeline: ShadowPipeline = null,
+) {
   return withSubmission<UploadState>(sql, submission, async (client) => {
     const state = await checkSubmission(client, submission);
     if (state.status !== "pending") return state;
@@ -88,7 +91,7 @@ export function finishProofUpload(sql: Pool, submission: Submission, fields: Pro
 
     const { member } = await storeCapturedProof(client, submission.pactId, submission.authorId, {
       ...fields, objectKey: verified.object_key, contentType: verified.expected_type,
-    }, state.acceptedAt);
+    }, state.acceptedAt, "unavailable", pipeline);
     if (!member) return { status: "denied" };
 
     await client.query("DELETE FROM proof_uploads WHERE pact=$1 AND author=$2 AND submission_id=$3", [...submissionValues(submission)]);

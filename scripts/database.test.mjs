@@ -58,6 +58,7 @@ test("migrates PostgreSQL twice without reapplying the schema", { skip: !process
     { name: "001-initial.sql" }, { name: "002-proof-media.sql" }, { name: "003-profiles.sql" },
     { name: "004-profile-posts.sql" }, { name: "005-pact-rules.sql" }, { name: "006-proof-objects.sql" },
     { name: "007-proof-upload-cleanup.sql" },
+    { name: "008-proof-review-jobs.sql" },
   ]);
 });
 
@@ -75,6 +76,7 @@ test("upgrades the existing proof schema while preserving written work and legac
            (21, 11, 10, 'Image proof', 3, 'Hard', '', decode('aabbcc', 'hex'), 'image/jpeg', 2000);
   `);
   await migratePostgres(client);
+  assert.equal((await client.query("SELECT * FROM proof_review_jobs")).rowCount, 0);
   const { rows } = await client.query(`
     SELECT title, problem_number, difficulty, explanation, image, image_type, submitted_at,
       image_key, video_key, submission_id FROM proofs ORDER BY id

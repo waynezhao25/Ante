@@ -51,6 +51,7 @@ async function pilot(t: TestContext) {
   await sql.query(await readFile("app/database/migrations/005-pact-rules.sql", "utf8"));
   await sql.query(await readFile("app/database/migrations/006-proof-objects.sql", "utf8"));
   await sql.query(await readFile("app/database/migrations/007-proof-upload-cleanup.sql", "utf8"));
+  await sql.query(await readFile("app/database/migrations/008-proof-review-jobs.sql", "utf8"));
   return { sql, connectionString: scoped.href };
 }
 
@@ -354,8 +355,123 @@ test("preserves the original pact day across the DST cutoff, retries, peer revie
   assert.equal(completed.pacts.find((pact) => pact.id === "1")?.checkIns[0].streak, 2);
 });
 
+test("concurrent saves of a scheduled synthetic proof create one shadow job and no runs", { skip }, async (t) => {
+  const { sql } = await pilot(t);
+  await sql.query(`
+    UPDATE pacts SET time_zone='UTC', first_day='2026-01-01',
+      tracking_from='2026-01-01' WHERE id=1
+  `);
+  const capture = {
+    submissionId: randomUUID(), title: "Test", explanation: "",
+    contentType: "image/jpeg" as const, bytes: Buffer.from("ffd8ff", "hex"),
+  };
+  const day = Date.parse("2026-01-02T12:00:00Z");
+  const save = () => storeCapturedProof(sql, 1, 10, capture, day, "unavailable", "synthetic-v1");
+  await Promise.all([save(), save()]);
+
+  const { rows } = await sql.query(`
+    SELECT p.assessment, j.pipeline_version, j.state, j.mode, j.attempt_count, j.published_at
+    FROM proofs p JOIN proof_review_jobs j ON j.proof_id=p.id
+  `);
+  assert.deepEqual(rows, [{
+    assessment: "unavailable", pipeline_version: "synthetic-v1", state: "ready", mode: "shadow",
+    attempt_count: 0, published_at: null,
+  }]);
+  assert.equal((await sql.query("SELECT * FROM proofs")).rowCount, 1);
+  assert.equal((await sql.query("SELECT * FROM proof_media")).rowCount, 1);
+  assert.equal((await sql.query("SELECT * FROM proof_analysis_runs")).rowCount, 0);
+
+  // Normal saves, off-schedule captures and the existing AI path stay out of the trial.
+  const fresh = () => ({ ...capture, submissionId: randomUUID() });
+  await storeCapturedProof(sql, 1, 10, fresh(), day);
+  await storeCapturedProof(sql, 1, 10, fresh(), Date.parse("2026-03-01T12:00:00Z"), "unavailable", "synthetic-v1");
+  await storeCapturedProof(sql, 1, 10, fresh(), day, "pending", "synthetic-v1");
+  assert.equal((await sql.query("SELECT * FROM proofs")).rowCount, 4);
+  assert.equal((await sql.query("SELECT * FROM proof_review_jobs")).rowCount, 1);
+});
+
+test("review jobs allow one active run, three attempts and one successful result", { skip }, async (t) => {
+  const { sql } = await pilot(t);
+  await addProof(sql, 1, 1, 10, "2026-01-02T12:00:00Z");
+  const createJob = () => sql.query(`
+    INSERT INTO proof_review_jobs (proof_id, pipeline_version) VALUES (1, 'synthetic-v1') RETURNING id
+  `);
+  const { rows: [job] } = await createJob();
+  await assert.rejects(createJob(), { code: "23505" });
+
+  const start = (attempt: number) => sql.query(`
+    INSERT INTO proof_analysis_runs (job_id, attempt_no, provider, model) VALUES ($1, $2, 'local', 'fixture')
+  `, [job.id, attempt]);
+  const timeout = (attempt: number) => sql.query(`
+    UPDATE proof_analysis_runs SET outcome='error', error_code='timeout', finished_at=clock_timestamp()
+    WHERE job_id=$1 AND attempt_no=$2
+  `, [job.id, attempt]);
+  await start(1);
+  await assert.rejects(start(2), { constraint: "proof_runs_one_active" });
+  await timeout(1);
+  await assert.rejects(start(1), { code: "23505" });
+  await start(2);
+  await timeout(2);
+  await start(3);
+  const succeed = (attempt: number) => sql.query(`
+    UPDATE proof_analysis_runs SET outcome='succeeded', finished_at=clock_timestamp(), error_code=NULL,
+      finding='supported', reason_code='rule_visible', sample_ms='{0}', evidence_indices='{0}'
+    WHERE job_id=$1 AND attempt_no=$2
+  `, [job.id, attempt]);
+  await succeed(3);
+  await assert.rejects(succeed(2), { constraint: "proof_runs_one_success" });
+  await assert.rejects(start(4), { code: "23514" });
+  assert.equal((await sql.query("SELECT * FROM proof_analysis_runs")).rowCount, 3);
+
+  await sql.query("DELETE FROM proofs WHERE id=1");
+  assert.equal((await sql.query("SELECT * FROM proof_review_jobs")).rowCount, 0);
+  assert.equal((await sql.query("SELECT * FROM proof_analysis_runs")).rowCount, 0);
+});
+
+async function scheduleHostedPact(sql: Pool) {
+  await sql.query(`
+    UPDATE pacts SET time_zone='UTC',
+      first_day=(clock_timestamp() AT TIME ZONE 'UTC')::date - 1,
+      tracking_from=(clock_timestamp() AT TIME ZONE 'UTC')::date - 1 WHERE id=1
+  `);
+}
+
+test("a hosted reservation waits for finalization and a failed job write rolls back the save", { skip }, async (t) => {
+  const { sql } = await pilot(t);
+  await scheduleHostedPact(sql);
+  const submission = { pactId: 1, authorId: 10, submissionId: randomUUID() };
+  const fields = { submissionId: submission.submissionId, title: "Test", explanation: "" };
+  const pending = await reserveProofUpload(sql, submission, "image/jpeg", 128);
+  assert.ok(pending.status === "pending");
+  const finish = () => finishProofUpload(sql, submission, fields, pending.upload, "synthetic-v1");
+  assert.equal((await sql.query("SELECT * FROM proof_review_jobs")).rowCount, 0);
+
+  // The pilot() helper gives this test its own disposable schema.
+  await sql.query("ALTER TABLE proof_review_jobs ADD CONSTRAINT force_error CHECK (false)");
+  await assert.rejects(finish(), { code: "23514" });
+  assert.equal((await sql.query("SELECT * FROM proofs")).rowCount, 0);
+  assert.equal((await sql.query("SELECT * FROM proof_media")).rowCount, 0);
+  assert.equal((await sql.query("SELECT * FROM proof_uploads")).rowCount, 1);
+
+  await sql.query("ALTER TABLE proof_review_jobs DROP CONSTRAINT force_error");
+  const results = await Promise.all([finish(), finish()]);
+  assert.deepEqual(results.map((state) => state.status), ["saved", "saved"]);
+  const { rows } = await sql.query(`
+    SELECT p.submission_id, m.object_key, j.pipeline_version, j.mode, j.state
+    FROM proofs p JOIN proof_media m ON m.id=p.image_key
+    JOIN proof_review_jobs j ON j.proof_id=p.id
+  `);
+  assert.deepEqual(rows, [{
+    submission_id: submission.submissionId, object_key: pending.upload.object_key,
+    pipeline_version: "synthetic-v1", mode: "shadow", state: "ready",
+  }]);
+  assert.equal((await sql.query("SELECT * FROM proof_analysis_runs")).rowCount, 0);
+  assert.equal((await sql.query("SELECT * FROM proof_uploads")).rowCount, 0);
+});
+
 test("finalizes one hosted proof across retries and preserves playback visibility", { skip }, async (t) => {
   const { sql } = await pilot(t);
+  await scheduleHostedPact(sql);
   const submission = { pactId: 1, authorId: 10, submissionId: randomUUID() };
   const outsider = { ...submission, authorId: 4 };
   assert.equal((await reserveProofUpload(sql, outsider, "video/webm", 64)).status, "denied");
@@ -374,6 +490,9 @@ test("finalizes one hosted proof across retries and preserves playback visibilit
 
   const finished = await Promise.all(Array.from({ length: 4 }, () => finishProofUpload(sql, submission, fields, first.upload)));
   assert.deepEqual(finished.map((state) => state.status), ["saved", "saved", "saved", "saved"]);
+  // Retrying a regular save with the trial enabled must never enroll a historical proof.
+  assert.equal((await finishProofUpload(sql, submission, fields, first.upload, "synthetic-v1")).status, "saved");
+  assert.equal((await sql.query("SELECT * FROM proof_review_jobs")).rowCount, 0);
   const { rows: [proof] } = await sql.query<{ id: number }>("SELECT id FROM proofs");
   assert.equal((await sql.query("SELECT * FROM proofs")).rowCount, 1);
   assert.equal((await sql.query("SELECT * FROM proof_media")).rowCount, 1);
@@ -496,12 +615,12 @@ for (const size of [10, 50]) {
     }));
     const start = performance.now();
     const saved = await Promise.all(entries.map(({ author, capture, accepted }) =>
-      storeCapturedProof(sql, 1, author, capture, accepted)));
+      storeCapturedProof(sql, 1, author, capture, accepted, "unavailable", "synthetic-v1")));
     t.diagnostic(`${size} writes in ${Math.round(performance.now() - start)} ms, ${sql.totalCount} clients`);
     assert.ok(saved.every(entry => entry.proofId !== null));
 
     const retries = await Promise.all(entries.map(({ author, capture }) =>
-      storeCapturedProof(sql, 1, author, capture, cutoff + 1000)));
+      storeCapturedProof(sql, 1, author, capture, cutoff + 1000, "unavailable", "synthetic-v1")));
     assert.ok(retries.every(entry => entry.member && entry.proofId === null));
     const { rows } = await sql.query(`
       SELECT author, scheduled_day::text AS day, object_key FROM proofs
@@ -511,6 +630,8 @@ for (const size of [10, 50]) {
       author, day: accepted < cutoff ? "2026-03-07" : "2026-03-08", object_key: capture.objectKey,
     })));
     assert.equal((await sql.query("SELECT count(*)::int AS n FROM proof_media")).rows[0].n, size);
+    const { rows: jobs } = await sql.query("SELECT proof_id FROM proof_review_jobs ORDER BY proof_id");
+    assert.deepEqual(jobs.map((job) => job.proof_id), saved.map((entry) => entry.proofId!).sort((a, b) => a - b));
     const decisions = await Promise.all(saved.map(({ proofId }) =>
       storeProofReview(sql, proofId!, 2, "approved", "", cutoff + 2000)));
     assert.ok(decisions.every(Boolean));

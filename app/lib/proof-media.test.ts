@@ -4,9 +4,10 @@ import { test } from "node:test";
 import { detectProofContentType, proofMediaResponse, readProofCapture, readProofFields, validUploadSize } from "./proof-media";
 import { PROOF_PHOTO_MAX_BYTES } from "./proofs";
 
-function submission(hex: string, type = "video/webm") {
+function submission(hex: string, mode = "timelapse", type = "video/webm") {
   const form = new FormData();
   form.set("submissionId", randomUUID());
+  form.set("captureMode", mode);
   form.append("media", new File([Buffer.from(hex, "hex")], "capture", { type }));
   return form;
 }
@@ -14,9 +15,11 @@ function submission(hex: string, type = "video/webm") {
 test("recognizes capture signatures and rejects unexpected, duplicate, and oversized media", async () => {
   const webm = "1a45dfa3874282847765626d";
   const mp4 = "000000146674797069736f6d000000006d703431";
-  const png = "89504e470d0a1a0a";
-  for (const [hex, expected] of [[webm, "video/webm"], [mp4, "video/mp4"], [png, "image/png"]]) {
-    const capture = await readProofCapture(submission(hex));
+  const jpeg = "ffd8ff";
+  for (const [hex, mode, expected] of [
+    [webm, "timelapse", "video/webm"], [mp4, "screen", "video/mp4"], [jpeg, "photo", "image/jpeg"],
+  ]) {
+    const capture = await readProofCapture(submission(hex, mode, expected));
     assert.equal(typeof capture === "string" ? capture : capture.contentType, expected);
   }
   assert.equal(typeof await readProofCapture(submission("1a45dfa38b4282886d6174726f736b61")), "string");
@@ -29,8 +32,26 @@ test("recognizes capture signatures and rejects unexpected, duplicate, and overs
   assert.equal(typeof await readProofCapture(other), "string");
   other.delete("media");
   assert.equal(typeof await readProofCapture(other), "string");
-  other.set("media", new File([Buffer.from(png, "hex"), Buffer.alloc(PROOF_PHOTO_MAX_BYTES)], "oversized.png"));
+  other.set("captureMode", "photo");
+  other.set("media", new File([Buffer.from(jpeg, "hex"), Buffer.alloc(PROOF_PHOTO_MAX_BYTES)], "oversized.jpg"));
   assert.equal(typeof await readProofCapture(other), "string");
+});
+
+test("new proof requires one in-app capture mode matching the media bytes", async () => {
+  const jpeg = "ffd8ff";
+  const missing = submission(jpeg, "photo", "image/jpeg");
+  missing.delete("captureMode");
+  const duplicate = submission(jpeg, "photo", "image/jpeg");
+  duplicate.append("captureMode", "photo");
+  for (const form of [
+    missing, duplicate,
+    submission(jpeg, "gallery", "image/jpeg"),
+    submission(jpeg, "screen"),
+    submission(jpeg, "timelapse"),
+    submission("1a45dfa3874282847765626d", "photo", "image/jpeg"),
+    submission("89504e470d0a1a0a", "photo", "image/jpeg"),
+    submission("52494646000000005745425056503820", "photo", "image/jpeg"),
+  ]) assert.equal(typeof await readProofCapture(form), "string");
 });
 
 test("answers video byte ranges with the requested bytes and private response headers", async () => {

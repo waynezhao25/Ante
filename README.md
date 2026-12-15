@@ -53,9 +53,9 @@ In **My pacts**, select your avatar to open your profile. Click your photo, the 
 
 To create a profile post, open one of your proofs in **Submission history** and select **Add to profile**. Posts appear in a gallery. Open a tile to view the proof and its visibility options. Each post starts **Private**, visible only to you. Select **Public** to let anyone with your profile link see the post and your profile. You can switch a post back to **Private** at any time. Pact members continue to use submission history for peer review.
 
-Open **My pacts**, then choose **Submit proof**. Take or upload a photo, record a camera time-lapse, or record a screen time-lapse on a supported desktop browser. Preview one attachment, add an optional note, and save it. Today’s check-ins show each member’s day status, streak, and missed-day count. Rejections include feedback in Submission history.
+Open **My pacts**, then choose **Submit proof**. Use **Take photo**, **Camera time-lapse**, or **Screen time-lapse** on a supported desktop browser. Preview the capture, add an optional note, and save it. The file picker is available only for profile pictures. Today’s check-ins show each member’s day status, streak, and missed-day count. Rejections include feedback in Submission history.
 
-The local pilot stores proof media in PostgreSQL and serves it only to members of the associated pact. It accepts JPEG, PNG, and WebP photos up to 5 MiB and WebM or MP4 captures up to 12 MiB. Existing text and image proofs remain in history. Camera and screen capture use browser permissions and require localhost or HTTPS. In the camera preview, **Switch camera** changes the lens when another camera is available, and **Mirror image** flips both the preview and the saved proof horizontally. Both time-lapse modes sample about one frame per second and compress the frames into a silent clip in the browser before upload. Camera captures cover up to two minutes of work and screen captures cover up to 30 seconds. Clips play about eight times faster.
+The local pilot stores proof media in PostgreSQL and serves it only to members of the associated pact. New submissions require a capture mode that matches a JPEG photo up to 5 MiB or a WebM or MP4 recording up to 12 MiB. This checks the capture format. It cannot prove that the media was recorded live. Existing proofs, including PNG and WebP photos, remain in history. Camera and screen capture use browser permissions and require localhost or HTTPS. In the camera preview, **Switch camera** changes the lens when another camera is available, and **Mirror image** flips both the preview and the saved proof horizontally. Both time-lapse modes compress the frames into a silent clip in the browser before upload. Camera captures cover up to two minutes of work and screen captures cover up to 30 seconds. Clips play about eight times faster.
 
 ---
 
@@ -77,7 +77,7 @@ This project started with a group of friends who wanted to keep each other consi
    - the **length** (e.g. 30 days)
    - the **daily cutoff** and timezone
    - an optional **make-up task** for missed check-ins, such as a catch-up session
-2. **Submit proof in Ante.** Take a photo of handwritten code or a LeetCode solution, upload an existing photo, record a camera time-lapse while you work, or capture a screen time-lapse on a supported desktop browser. Preview the attachment and retake or replace it before sending it to your pact.
+2. **Submit proof in Ante.** Take a photo of handwritten code or a LeetCode solution, record a camera time-lapse while you work, or capture a screen time-lapse on a supported desktop browser. Preview the capture and retake it if needed before sending it to your pact.
 3. **AI check.** A clear pass completes the scheduled check-in. The AI flags unclear proof for peer review.
 4. **Peer review.** One other pact member can approve a flagged proof or reject it with a reason. Members can resubmit before midnight or clarify their original proof during the 24-hour review window.
 5. **Daily results.** The server assigns timely proofs to the pact’s day. An approval within the review window completes the original day once.
@@ -89,7 +89,7 @@ This project started with a group of friends who wanted to keep each other consi
 
 - **Friends only.** Invitation-only pacts let members practice with people they know.
 - **Transaction-free pacts.** Ante measures progress in check-ins and make-up tasks.
-- **Proof of work.** Members can take or upload a photo, record a camera time-lapse, or capture their screen. Pact members can revisit the attachment when reviewing a check-in.
+- **Proof of work.** Members can take a photo, record a camera time-lapse, or capture their screen in Ante. Pact members can revisit the attachment when reviewing a check-in.
 - **AI checks with peer review.** A clear AI pass completes the check-in. A pact member can verify proof that needs another look.
 
 ---
@@ -122,7 +122,7 @@ Peer review works on its own. To enable local AI checks, set `ANTE_PROOF_AI_ENAB
 - Mobile-friendly web app for camera capture and review
 - Friend-group pacts with invite links
 - Count-based rules using approved check-ins per day
-- One photo or video for each new proof, with camera capture, photo upload, and supported desktop screen recording
+- One in-app capture for each new proof using the camera or supported desktop screen recording
 - AI analysis with structured output
 - Peer approve/reject with a review window
 - Persistent submission history for later review, daily pass/fail evaluation after review resolution, streaks, and a group feed
@@ -174,7 +174,7 @@ The pilot schema connects accounts, pacts, and peer reviews to proof captured in
 
 ## Roadmap
 
-1. **Foundation** covers auth, pact creation, invites, member profiles, photo uploads, and in-app photo, time-lapse, and desktop screen capture.
+1. **Foundation** covers auth, pact creation, invites, member profiles, and in-app photo, time-lapse, and desktop screen capture.
 2. **Accountability loop.** Submission history, peer review, review windows, daily evaluation, and streaks.
 3. **Follow-through.** Missed check-in tracking by pact and member, optional make-up tasks, notifications, and duplicate detection.
 4. **Productivity profiles.** Members choose which proofs and time-lapses to post, with private and public visibility per post.

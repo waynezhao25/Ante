@@ -71,7 +71,7 @@ function captureCanvas(video: HTMLVideoElement, maxEdge: number, source = "camer
   canvas.width = Math.max(2, Math.floor(video.videoWidth * scale / 2) * 2);
   canvas.height = Math.max(2, Math.floor(video.videoHeight * scale / 2) * 2);
   const context = canvas.getContext("2d", { alpha: false });
-  if (!context) throw new Error("This browser couldn't capture an image. Try uploading a photo.");
+  if (!context) throw new Error("This browser couldn't capture an image. Try another browser.");
   return { canvas, context };
 }
 
@@ -142,7 +142,7 @@ function startVideo(stream: MediaStream, signal: AbortSignal, videoBitsPerSecond
       }
     };
     recorder.onerror = () => {
-      reject(new Error("Couldn't record this clip. Please try again or upload a photo."));
+      reject(new Error("Couldn't record this clip. Try again or take a photo."));
       stop();
     };
     recorder.onstop = () => {

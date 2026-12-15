@@ -26,8 +26,8 @@ Pacts are transaction-free. The planned follow-through view tracks finalized mis
 
 - A **pact** is one group commitment with members, a habit rule, a duration, a daily cutoff and timezone, and an optional make-up agreement.
 - The initial rule is count-based. A pact can set a daily target for approved check-ins, such as one coding practice session.
-- Every new proof requires one photo or video. Members can take or upload a photo, record a camera time-lapse while they work, or record their screen on supported desktop browsers.
-- Members can preview, retake, or replace an attachment and choose when to submit. Pact members can view the photo or play the video from the proof detail screen.
+- Every new proof requires one photo or video. Members capture proof in Ante by taking a photo, recording a camera time-lapse, or recording a screen time-lapse on a supported desktop browser. Only profile photos can be selected from existing files.
+- Members can preview, retake, or discard a capture and choose when to submit. Pact members can view the photo or play the video from the proof detail screen.
 - Members can set a unique username, a short bio, and a profile photo. Pact members can open each other’s profiles. Publishing a post also makes the profile and its public posts available to visitors with the link.
 - Players submit proof, review friends' work, and revisit submission history. Rejections need a reason; players cannot approve their own proofs.
 - The server assigns proofs to a day using the pact’s timezone. A scheduled day with zero submissions before midnight is **Missed**. An AI pass or peer approval can complete a timely check-in during the 24-hour review window.

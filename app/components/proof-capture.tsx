@@ -7,23 +7,21 @@ import { Grid } from "@astryxdesign/core/Grid";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { ToggleButton } from "@astryxdesign/core/ToggleButton";
-import { Camera, CaretsToAxisDashedVertical, Images, Monitor, Plus, SwitchCamera, Timer } from "lucide-react";
+import { Camera, CaretsToAxisDashedVertical, Monitor, Plus, SwitchCamera, Timer } from "lucide-react";
 import { BLANK_PROOF_VIDEO_ERROR } from "../lib/proof-video-content";
-import { PROOF_PHOTO_MAX_BYTES, PROOF_VIDEO_MAX_BYTES } from "../lib/proofs";
+import { PROOF_PHOTO_MAX_BYTES, PROOF_VIDEO_MAX_BYTES, type ProofCaptureMode as Mode } from "../lib/proofs";
 import { beginProofUpload, finalizeProofUpload, saveProof } from "../pacts/actions";
 import { Modal } from "./workspace-ui";
 import {
   openCamera, recorderMimeType, stopStream, submissionId, takePhoto, takeTimeLapse, TIMELAPSE_RESOLUTION, TIMELAPSE_SECONDS,
 } from "./proof-capture-media";
 
-type CameraMode = "photo" | "timelapse";
-type Mode = CameraMode | "screen";
+type CameraMode = Exclude<Mode, "screen">;
 type TimeLapseMode = Exclude<Mode, "photo">;
 type Phase = "choose" | "camera-permission" | "screen-permission" | "camera" | "timelapse" | "sampling" | "screen" | "processing";
 type Capture = { controller: AbortController; stream?: MediaStream; finish?: () => void };
 type DiscardIntent = "close" | "reset" | "refilm";
-type Draft = { file: File; url: string; id: string; video: boolean; source: Mode | "gallery" };
-const photos = ["image/jpeg", "image/png", "image/webp"];
+type Draft = { file: File; url: string; id: string; source: Mode };
 
 // Astryx forwards the native input ref but only TextArea exposes htmlMaxLength.
 function setTitleLimit(input: HTMLInputElement | null) {
@@ -79,7 +77,6 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
   const [mirrored, setMirrored] = useState(false);
   const [alternateCameras, setAlternateCameras] = useState<MediaTrackConstraints[]>([]);
   const camera = useRef<HTMLVideoElement>(null);
-  const gallery = useRef<HTMLInputElement>(null);
   const recordAgain = useRef<HTMLButtonElement>(null);
   const capture = useRef<Capture | null>(null);
   const recordingStartedAt = useRef(0);
@@ -132,16 +129,16 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
     setError("");
   }
 
-  function showPreview(file: File, source: Draft["source"]) {
+  function showPreview(file: File, source: Mode) {
     clearDraft();
-    const video = file.type.startsWith("video/");
-    if (!file.size || file.size > (video ? PROOF_VIDEO_MAX_BYTES : PROOF_PHOTO_MAX_BYTES)) {
-      setError(video ? "Choose a clip up to 12 MB." : "Choose a photo up to 5 MB.");
+    const photo = source === "photo";
+    if (!file.size || file.size > (photo ? PROOF_PHOTO_MAX_BYTES : PROOF_VIDEO_MAX_BYTES)) {
+      setError(photo ? "Couldn’t save this photo. Retake the photo." : "Couldn’t save this clip. Try a shorter recording.");
       return;
     }
     const id = submissionId();
     previewUrl.current = URL.createObjectURL(file);
-    setDraft({ file, url: previewUrl.current, id, video, source });
+    setDraft({ file, url: previewUrl.current, id, source });
   }
 
   function releaseSource(session: Capture) {
@@ -173,7 +170,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
     if (saveInFlight.current) return;
     const recording = phase === "sampling" || phase === "screen" ||
       (phase === "processing" && Boolean(capture.current?.finish));
-    if (recording || draft?.video) setDiscardIntent(intent);
+    if (recording || (draft && draft.source !== "photo")) setDiscardIntent(intent);
     else discard(intent);
   }
 
@@ -213,8 +210,8 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
       track.addEventListener("ended", () => {
         if (session.finish) session.finish();
         else captureFailed(session, undefined, mode === "screen"
-          ? "Screen sharing stopped. Start it again or choose a photo."
-          : "The camera stopped. Open it again or choose a photo.");
+          ? "Screen sharing stopped. Start it again or take a photo."
+          : "The camera stopped. Open it again to continue.");
       }, { once: true, signal });
 
       if (mode === "screen") {
@@ -230,7 +227,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
         }
       } else {
         const preview = camera.current;
-        if (!preview) throw new Error("The camera preview couldn't open. Try choosing a photo.");
+        if (!preview) throw new Error("The camera preview couldn't open. Try again.");
         preview.srcObject = stream;
         await preview.play();
         if (signal.aborted) return;
@@ -256,8 +253,8 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
       }
     } catch (failure) {
       captureFailed(session, failure, mode === "screen"
-        ? "Screen sharing didn’t start. Choose a window or tab to record, or try a photo."
-        : "The camera didn’t open. Check camera permission or choose a photo.");
+        ? "Screen sharing didn’t start. Choose a window or tab to record."
+        : "The camera didn’t open. Allow camera access in your browser and try again.");
     }
   }
 
@@ -310,7 +307,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
   async function uploadProof(attachment: Draft, data: FormData) {
     const title = String(data.get("title") ?? "");
     const explanation = String(data.get("explanation") ?? "");
-    const finalize = () => finalizeProofUpload(pactId, attachment.id, title, explanation);
+    const finalize = () => finalizeProofUpload(pactId, attachment.id, title, explanation, attachment.source);
 
     if (attemptedUpload.current === attachment.id) {
       const retry = await finalize();
@@ -319,7 +316,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
     }
 
     const { file } = attachment;
-    const grant = await beginProofUpload(pactId, attachment.id, file.type, file.size);
+    const grant = await beginProofUpload(pactId, attachment.id, file.type, file.size, attachment.source);
     if (grant.status === "saved") return null;
     if (grant.status !== "upload") return grant.error ?? "Couldn't prepare this upload. Try saving again.";
 
@@ -343,6 +340,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
     if (!draft || !previewReady || blankRecording || saveInFlight.current) return;
     const data = new FormData(event.currentTarget);
     if (!directUploads) {
+      data.set("captureMode", draft.source);
       data.set("media", draft.file);
       data.set("submissionId", draft.id);
     }
@@ -352,7 +350,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
     try {
       const failure = directUploads ? await uploadProof(draft, data) : await saveProof(pactId, data);
       if (!mounted.current) return;
-      if (failure === BLANK_PROOF_VIDEO_ERROR && (draft.source === "timelapse" || draft.source === "screen")) {
+      if (failure === BLANK_PROOF_VIDEO_ERROR && draft.source !== "photo") {
         setBlankRecording(draft.source);
       } else if (failure) setError(failure);
       else onSaved();
@@ -367,7 +365,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
   function previewFailed() {
     if (saveInFlight.current) return;
     clearDraft();
-    setError("Couldn't preview this file. Try capturing it again or choose another photo.");
+    setError("Couldn't show the preview. Capture your proof again.");
   }
 
   const live = phase === "camera-permission" || phase === "camera" || phase === "timelapse" || phase === "sampling";
@@ -396,20 +394,6 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
             </div>
           )}
           <section className="proof-capture" aria-label="Proof media">
-            <input
-              ref={gallery}
-              type="file"
-              accept={photos.join(",")}
-              hidden
-              aria-label="Choose a proof photo"
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0];
-                event.currentTarget.value = "";
-                if (!file) return;
-                if (photos.includes(file.type)) showPreview(file, "gallery");
-                else setError("Choose a JPEG, PNG or WebP photo.");
-              }}
-            />
             <div className="proof-camera-frame" hidden={!live}>
               <video ref={camera} className={`proof-image proof-camera${mirrored ? " mirrored" : ""}`}
                 muted playsInline aria-label="Live camera preview" />
@@ -421,7 +405,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
             </div>
             {draft ? (
               <>
-                {draft.video ? (
+                {draft.source !== "photo" ? (
                   <video className="proof-image" src={draft.url} controls muted playsInline preload="metadata"
                     aria-label="Your proof video preview" onLoadedMetadata={() => setPreviewReady(true)} onError={previewFailed} />
                 ) : (
@@ -436,7 +420,7 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
                     }} />
                   )}
                   <Button
-                    label={draft.video ? "Discard recording" : "Discard preview"}
+                    label={draft.source === "photo" ? "Discard photo" : "Discard recording"}
                     isDisabled={saving}
                     onClick={() => requestDiscard("reset")}
                   />
@@ -444,33 +428,36 @@ export default function ProofCapture({ pactId, pactName, close, onSaved, proofCh
               </>
             ) : phase === "choose" ? (
               <>
-                <h3>Photo or video proof</h3>
-                <Grid columns={{ minWidth: 188, max: 2 }} gap={2}>
-                  <Button
-                    label="Choose photo"
-                    icon={<Images size={16} aria-hidden="true" />}
-                    onClick={() => gallery.current?.click()}
-                  />
+                <h3>Capture your work in Ante</h3>
+                <Grid columns={1} gap={2}>
                   <Button
                     label="Take photo"
                     icon={<Camera size={16} aria-hidden="true" />}
                     isDisabled={!capabilities.camera}
                     onClick={() => void openCapture("photo")}
                   />
-                  <Button
-                    label="Camera time-lapse"
-                    icon={<Timer size={16} aria-hidden="true" />}
-                    isDisabled={!capabilities.timelapse}
-                    onClick={() => void openCapture("timelapse")}
-                  />
-                  <Button
-                    label="Screen time-lapse"
-                    icon={<Monitor size={16} aria-hidden="true" />}
-                    isDisabled={!capabilities.screen}
-                    onClick={() => void openCapture("screen")}
-                  />
+                  <Grid columns={{ minWidth: 188, max: 2 }} gap={2}>
+                    <Button
+                      label="Camera time-lapse"
+                      icon={<Timer size={16} aria-hidden="true" />}
+                      isDisabled={!capabilities.timelapse}
+                      onClick={() => void openCapture("timelapse")}
+                    />
+                    <Button
+                      label="Screen time-lapse"
+                      icon={<Monitor size={16} aria-hidden="true" />}
+                      isDisabled={!capabilities.screen}
+                      onClick={() => void openCapture("screen")}
+                    />
+                  </Grid>
                 </Grid>
-                <p className="proof-capture-note">JPEG, PNG or WebP up to 5 MB. Recordings are silent. Screen recording requires a supported desktop browser.</p>
+                <p className="proof-capture-note">
+                  {!capabilities.camera && !capabilities.screen
+                    ? "Capture is unavailable here. Open Ante over HTTPS in a browser with camera or screen access."
+                    : capabilities.screen
+                      ? "Time-lapses are silent. Share only the tab or window with your work."
+                      : "Time-lapses are silent. Screen recording requires a supported desktop browser."}
+                </p>
               </>
             ) : (
               <>

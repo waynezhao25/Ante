@@ -77,14 +77,22 @@ export function validUploadSize(type: unknown, size: unknown): type is ProofCont
   return ["video/webm", "video/mp4"].includes(type) && size <= PROOF_VIDEO_MAX_BYTES;
 }
 
+export const captureRequired = "Take a photo or record a time-lapse in Ante.";
+
+// Check the format produced by each recorder. A browser cannot attest to the origin of the bytes.
+export function matchesCaptureMode(mode: unknown, type: unknown) {
+  if (mode === "photo") return type === "image/jpeg";
+  return (mode === "timelapse" || mode === "screen") && (type === "video/webm" || type === "video/mp4");
+}
+
 export async function readProofCapture(data: FormData): Promise<ProofCapture | string> {
-  if (!(data instanceof FormData)) return "Add one photo or video of your work.";
+  if (!(data instanceof FormData) || data.getAll("captureMode").length !== 1) return captureRequired;
   const files = data.getAll("media");
   const [file] = files;
   const extraFile = Array.from(data).some(([name, value]) => name !== "media" && value instanceof File);
   if (files.length !== 1 || !(file instanceof File) || !file.size || extraFile)
-    return "Add one photo or video of your work.";
-  if (file.size > PROOF_VIDEO_MAX_BYTES) return "Choose a photo up to 5 MB or a video up to 12 MB.";
+    return captureRequired;
+  if (file.size > PROOF_VIDEO_MAX_BYTES) return "This capture is over 12 MB. Try a shorter recording.";
 
   const fields = readProofFields(data.get("submissionId"), data.get("title") ?? "", data.get("explanation") ?? "");
   if (typeof fields === "string") return fields;
@@ -94,9 +102,9 @@ export async function readProofCapture(data: FormData): Promise<ProofCapture | s
 
   const bytes = Buffer.from(await file.arrayBuffer());
   const type = detectProofContentType(bytes);
-  if (!type) return "Choose a JPEG, PNG or WebP photo, or a WebM or MP4 video.";
+  if (!type || !matchesCaptureMode(data.get("captureMode"), type)) return captureRequired;
   if (type.startsWith("image/") && bytes.length > PROOF_PHOTO_MAX_BYTES)
-    return "Choose a photo up to 5 MB.";
+    return "This photo is over 5 MB. Retake the photo.";
   return { ...fields, bytes, contentType: type };
 }
 

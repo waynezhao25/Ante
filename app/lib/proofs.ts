@@ -49,6 +49,7 @@ export type Proof = {
   canClarify?: boolean;
   approvalSource?: "ai" | "peer";
 };
+export type ProofCaptureMode = "photo" | "timelapse" | "screen";
 export type View = "overview" | "history" | "reviews";
 export const PROOF_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 export const PROOF_VIDEO_MAX_BYTES = 12 * 1024 * 1024;

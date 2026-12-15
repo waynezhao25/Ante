@@ -50,14 +50,14 @@ The pilot flow is create a pact → invite a friend → submit proof → review 
 
 ## 5. Add in-app proof capture
 
-- [x] Add **Take photo**, **Record time-lapse**, and supported desktop **Record screen** actions with a preview and retake flow. Keep photo uploads available through **Choose photo**.
+- [x] Offer **Take photo**, **Camera time-lapse**, and supported desktop **Screen time-lapse** with preview and retake. Keep the file picker for profile pictures only.
 - [x] Require one photo or video for new proofs and accept an optional note. Preserve existing written and image submissions in history.
 - [x] Store proof media privately in PostgreSQL for the local pilot. Each new proof references exactly one `image_key` or `video_key`, with its `media_content_type` and a server submission timestamp. Make retries of the same submission idempotent.
 - [x] Verify the proof detail screen shows photos and plays videos, with attachment access limited to pact members. Cover phone and computer layouts, denied camera access, retakes, and concurrent retries.
 
 Browser checks used Chromium with a simulated camera and screen source at desktop and phone sizes. Native permissions and playback on physical phones remain to be verified.
 
-**Done when** friends can submit and review camera photos, uploaded photos, time-lapses, and supported screen recordings using local PostgreSQL.
+**Done when** friends can submit and review camera photos, camera time-lapses, and supported screen recordings using local PostgreSQL.
 
 ## 6. Apply the pilot rules and replay the flow
 

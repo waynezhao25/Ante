@@ -25,6 +25,10 @@ npm run dev
 
 Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Run `npm run build` for a production build and `npm run typecheck` to check TypeScript. An existing PostgreSQL server can be used by setting `DATABASE_URL` and running the migrations.
 
+### Test the pilot
+
+Set `TEST_DATABASE_URL` in the shell to a disposable PostgreSQL database, install FFmpeg, and run `npm test`. The command includes the TypeScript and database integration suites. [Clean setup and verification](docs/vercel-pilot-setup.md#running-the-regression-suite)
+
 ### Import an existing SQLite workspace
 
 Stop the previous SQLite-backed app so it cannot accept writes during the import. With the PostgreSQL schema migrated and the destination tables empty, run:

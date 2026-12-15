@@ -142,3 +142,33 @@ test("rolls back the entire import when a source row violates target constraints
   assert.deepEqual((await client.query("INSERT INTO users(email,hash) VALUES('new@example.test','') RETURNING id")).rows,
     [{ id: 1 }]);
 });
+
+test("upgrades inline media from 005 and enforces exactly one storage source", { skip: !process.env.TEST_DATABASE_URL }, async (t) => {
+  const client = await postgresFixture(t);
+  await client.query("CREATE TABLE ante_migrations (name TEXT PRIMARY KEY)");
+  for (const file of ["001-initial", "002-proof-media", "003-profiles", "004-profile-posts", "005-pact-rules"]) {
+    await client.query(await readFile(`app/database/migrations/${file}.sql`, "utf8"));
+    await client.query("INSERT INTO ante_migrations VALUES ($1)", [file + ".sql"]);
+  }
+  const id = randomUUID();
+  const bytes = Buffer.from("original photo");
+  await client.query("INSERT INTO proof_media (id, bytes) VALUES ($1, $2)", [id, bytes]);
+  await client.query(`
+    INSERT INTO users VALUES (1, 'author@example.test', '');
+    INSERT INTO pacts (id, activity, days, frequency, consequence, code, invite, started)
+      VALUES (1, 'Study', 7, 'Every day', '', '1234', 'invite', 0);
+    INSERT INTO members (user_id, pact) VALUES (1, 1);
+  `);
+  await client.query(`
+    INSERT INTO proofs (pact, author, title, explanation, submitted_at, submission_id, media_content_type, image_key)
+    VALUES (1, 1, 'Study', '', 1000, $1, 'image/png', $2)
+  `, [randomUUID(), id]);
+  await migratePostgres(client);
+  await migratePostgres(client);
+  const media = await client.query("SELECT m.* FROM proofs p JOIN proof_media m ON m.id=p.image_key");
+  assert.deepEqual(media.rows, [{ id, bytes, object_key: null }]);
+  for (const [data, key] of [[null, null], [bytes, "proofs/both"]]) {
+    await assert.rejects(client.query("INSERT INTO proof_media VALUES ($1,$2,$3)", [randomUUID(), data, key]),
+      { code: "23514", constraint: "proof_media_one_source" });
+  }
+});

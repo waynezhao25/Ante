@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "proofs:cleanup": "node scripts/proof-upload-cleanup.mjs",
     "db:migrate": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/database.mjs migrate",
-    "db:import-sqlite": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/database.mjs import-sqlite"
+    "db:import-sqlite": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/database.mjs import-sqlite",
+    "test": "node --experimental-strip-types --import ./scripts/test-register.mjs --test \"app/**/*.test.ts\" \"scripts/**/*.test.mjs\""
   },
   "dependencies": {
     "@astryxdesign/core": "0.7.23",

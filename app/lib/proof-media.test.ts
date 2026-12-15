@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { readProofCapture, proofMediaResponse } from "./proof-media";
+import { detectProofContentType, proofMediaResponse, readProofCapture, readProofFields, validUploadSize } from "./proof-media";
 import { PROOF_PHOTO_MAX_BYTES } from "./proofs";
 
 function submission(hex: string, type = "video/webm") {
@@ -55,4 +55,32 @@ test("answers video byte ranges with the requested bytes and private response he
   const result = proofMediaResponse(bytes, "image/png", "bytes=2-4");
   assert.equal(result.status, 200);
   assert.equal(await result.text(), "0123456789");
+});
+
+test("recognizes stored formats and checks the exact upload size limits", () => {
+  for (const [type, signature, limit] of [
+    ["image/jpeg", "ffd8ff", 5_242_880],
+    ["image/png", "89504e470d0a1a0a", 5_242_880],
+    ["image/webp", "52494646000000005745425056503820", 5_242_880],
+    ["video/webm", "1a45dfa3874282847765626d", 12_582_912],
+    ["video/mp4", "000000146674797069736f6d000000006d703431", 12_582_912],
+  ] as const) {
+    assert.equal(detectProofContentType(Buffer.from(signature, "hex"), limit), type);
+    assert.equal(validUploadSize(type, limit), true);
+    assert.equal(validUploadSize(type, limit + 1), false);
+    assert.equal(validUploadSize(type, 0), false);
+  }
+  assert.equal(validUploadSize("image/gif", 1024), false);
+  assert.equal(validUploadSize("video/mp4", 1.5), false);
+});
+
+test("validates the submission ID and note limits before storing a check-in", () => {
+  const submissionId = randomUUID();
+  const title = "a".repeat(120);
+  const explanation = "b".repeat(5000);
+  assert.deepEqual(readProofFields(submissionId, title, explanation), { submissionId, title, explanation });
+  assert.equal(typeof readProofFields("bad-id", "", ""), "string");
+  assert.equal(typeof readProofFields(submissionId, title + "a", ""), "string");
+  assert.equal(typeof readProofFields(submissionId, "", explanation + "b"), "string");
+  assert.equal(typeof readProofFields(submissionId, "", "a\0b"), "string");
 });

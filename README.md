@@ -144,15 +144,17 @@ Peer review works on its own. To enable local AI checks, set `ANTE_PROOF_AI_ENAB
 | Frontend + API | Next.js (App Router) + TypeScript |
 | Auth | Email and password, plus Google OpenID Connect |
 | Database | PostgreSQL with `pg` and versioned SQL migrations |
-| File storage | Private PostgreSQL media for the local pilot, with private AWS S3 planned for hosting |
-| Background jobs | AWS SQS + Lambda (or Inngest) |
-| AI | Optional OpenAI vision check with structured output |
+| File storage | Private PostgreSQL media locally and private AWS S3 on protected Preview |
+| Proof review queue (planned) | Amazon SQS with job state in PostgreSQL |
+| AI proof reader (planned) | Python and FFmpeg in a Linux container on Amazon EC2. Model provider undecided. |
 | Validation | zod |
 | Notifications | Web push + email (e.g. Resend) |
 
 ### Proof pipeline
 
-Ante saves the evidence and the scheduled date in one PostgreSQL operation. When AI checks are enabled, the pilot checks the saved proof after returning the submission response. PostgreSQL preserves the original decision and any follow-up peer review. The workspace computes daily results using the recorded dates and decision deadlines. A durable job queue remains part of the hosting work.
+Ante saves the proof and its scheduled date together in PostgreSQL. The current optional OpenAI check reads media stored in PostgreSQL. Hosted S3 proofs use peer review.
+
+The [planned proof reader](docs/superpowers/plans/2026-12-13-proof-reader-infrastructure.md) will send a job ID through Amazon SQS to a Python worker on EC2. The worker will read the private capture from S3 and save a separate result in PostgreSQL. During the trial, AI results stay hidden and friends continue to decide check-ins.
 
 ### Data model (draft)
 

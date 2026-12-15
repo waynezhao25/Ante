@@ -1,0 +1,94 @@
+# Phase 2 · Build the Python SQS publisher
+
+[Infrastructure roadmap](superpowers/plans/2026-12-13-proof-reader-infrastructure.md) · [Database and message contract](proof-review-contract.md) · Planned, December 14, 2026
+
+**Save a synthetic proof once and recover from an SQS outage without asking the author to resubmit.** At the end, PostgreSQL should hold one proof, one job with a recorded SQS confirmation, and zero AI attempts. A friend can review the proof throughout.
+
+## 1. Know where your code runs
+
+```text
+Vercel · Next.js / TypeScript
+   │  validate the capture and save the proof, media link and eligible job
+   ▼
+PostgreSQL · proof_review_jobs ── commit ──→ Vercel returns “saved”
+   ↕  reserve work, release locks and record confirmation
+   │
+Python publisher · local first, then Linux on EC2
+   │  send the job UUID
+   ▼
+SQS Standard · Preview
+   │
+   ▼
+Python worker · Phase 3
+```
+
+[storeCapturedProof](../app/database/proof-media.ts) and [finishProofUpload](../app/database/proof-uploads.ts) already save eligible jobs. Leave those functions and [migration 008](../app/database/migrations/008-proof-review-jobs.sql) intact. Normal submissions stay unenrolled. The earlier TypeScript publisher example is retired. Vercel needs no SQS client, publishing callback or queue permission.
+
+The Python publisher owns first sends and retries. This keeps the delivery code in one place and lets you restart it independently. The trade-off is a wait until the next database check. The [transactional outbox](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html) is the existing job table. Its committed rows survive an app restart.
+
+## 2. Start with a message you can test offline
+
+**First assignment** — create only these three files under `services/proof-reader/`.
+
+```text
+proof_reader/__init__.py
+proof_reader/publisher.py
+tests/test_publisher.py
+```
+
+- [ ] In the test, pick the fixed UUID below. Call `encode_job(job_id)` with a Python `UUID`. Parse its return value with `json.loads` and compare the **whole dictionary** with the expected one-field object.
+- [ ] Use `import json` and `from uuid import UUID`. Start with the stub `def encode_job(job_id: UUID) -> str:` and `raise NotImplementedError`. Run the test once to confirm it fails for that reason. Then implement the function with `json.dumps` and `str(job_id)`.
+- [ ] Add a fake sender that records each body in memory and returns a simulated message ID. Give it a failure mode for the retry exercise. Real AWS credentials and a running database are unnecessary here.
+
+```json
+{"job_id":"bcea1b70-6265-4d35-a81c-4c2a5a5ca3cd"}
+```
+
+From `services/proof-reader/`, run `python3 -m unittest discover -s tests -v`. The test passes when only the canonical job UUID crosses the queue boundary. Leave media, S3 keys, URLs, proof IDs, account information and captions out of messages and logs.
+
+## 3. Reserve work in PostgreSQL
+
+Add `proof_reader/database.py`, a dependency file for Psycopg 3, and `tests/test_database.py`. Use real PostgreSQL for locking tests. Give each test a unique schema on local `ante_test`, load migrations 001 through 008 in order and drop the schema afterward. Require an explicit local `TEST_DATABASE_URL`. Never fall back to the app database.
+
+- [ ] Build `reserve_next()`. Require an enabled trial, a server-controlled list of synthetic pacts and the old inline check disabled. An empty list or disabled switch means no work. Select only `shadow`, `synthetic-v1` jobs with state `ready`, no `published_at`, zero worker attempts and a due `next_publish_at`. Order by due time then ID.
+- [ ] Use a short [Psycopg transaction](https://www.psycopg.org/psycopg3/docs/basic/transactions.html). Acquire the proof lock before the job lock, matching [peer review](../app/database/proof-reviews.ts). Use [SKIP LOCKED](https://www.postgresql.org/docs/17/sql-select.html#SQL-FOR-UPDATE-SHARE) to move past busy rows. Recheck eligibility in a fresh statement after locking.
+- [ ] Check active enrollment, membership, scheduled day, linked media, `assessment='unavailable'`, peer decision, clarification and deadline. Compare the database clock in milliseconds with `proofs.review_deadline`. Mark an obsolete job `skipped` with the matching `stop_code` and `finished_at`. A paused publisher leaves jobs alone.
+- [ ] For an eligible job, increment `publish_attempts` and advance `next_publish_at` **before committing**. Try delays of 30, 60, 120, 240 and then 300 seconds. These are starting values. A crash immediately after commit must leave a recoverable job.
+
+**Checkpoint** — have two connections race for one job. Only one should reserve it. During a simulated slow send, another connection must be able to lock the proof for peer review.
+
+## 4. Send, confirm and recover
+
+Write `publish_one()` in `publisher.py`. Give it a database interface and a sender function. This allows the exact same delivery logic to run with the fake or with AWS.
+
+1. Reserve one job. Return early if disabled, empty or skipped.
+2. Release the database transaction and connection. Send the encoded ID.
+3. On a valid SQS acknowledgement, call `mark_published(job_id)`. Set only `published_at` where it is still null. The worker may already have started.
+4. On timeout, missing acknowledgement or a failed confirmation write, report the error and leave delivery unconfirmed. Reuse the same job ID when due. Pause and alert on configuration or permission errors.
+
+| What happened | What should survive |
+|---|---|
+| Process exits after reservation | The next eligible sweep can recover the job. |
+| SQS accepts the message but the confirmation write fails | A repeat send may occur. The job ID stays the same. |
+| Worker claims the job before confirmation | A late acknowledgement preserves the worker state, lease and attempt count. Reconcile unconfirmed jobs with worker activity separately. |
+| Friend decides before the next send | Skip the job. If the decision races with a send, the worker must check again before analysis. |
+
+`publish_attempts` counts reservations. SQS counts receives. `attempt_count` counts worker claims. Only the last consumes the three analysis attempts. [SQS Standard may deliver duplicates](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues.html). Phase 3 must claim jobs atomically and ignore completed work.
+
+## 5. Run a bounded sweep and test the real interface
+
+- [ ] Add `proof_reader/__main__.py`. Start with a manual `--once` mode that calls `publish_due(limit=10)`. Stop on an empty set, a send failure or ten reservations. Report counts, elapsed time and error categories without logging message contents. Keep the publisher disabled by default.
+- [ ] Exercise 10 and 50 synthetic jobs. With a healthy fake sender, expect one and five full sweeps respectively, one distinct job ID per proof, no AI runs and unchanged check-in times. Add disabled, wrong pact, already published, expired, peer-reviewed and forced-crash cases. Advance the due time in fixtures instead of sleeping.
+- [ ] Add `proof_reader/sqs.py` and Boto3. Reuse one SQS client. Submit `QueueUrl` and `MessageBody` through [send_message](https://docs.aws.amazon.com/boto3/latest/reference/services/sqs/client/send_message.html). Check `MessageId`. Bound [timeouts and SDK retries](https://docs.aws.amazon.com/botocore/latest/reference/config.html) so a normal send finishes before the reservation is due again. Use [Stubber](https://docs.aws.amazon.com/botocore/latest/reference/stubber.html) to verify arguments and failure handling offline.
+- [ ] Prove the language boundary. In an isolated test schema, save through the existing TypeScript helper with explicit synthetic enrollment. Let Python publish that exact row to the fake sender. Check its UUID and read the proof back through Ante.
+
+**Local exit test** — save one synthetic proof, force a timeout, restart the publisher, advance the retry clock, then send successfully. Expect two publish reservations, one confirmed job, zero analysis runs and the original submission time.
+
+## 6. Rehearse on protected Preview later
+
+- [ ] Verify migration 008 on the intended database. Use dedicated private, encrypted Standard queues in Ohio, `ante-preview-proof-review-v1` and its `-dlq`. A dead-letter queue catches repeated consumer failures. Monitor overdue database rows separately because a failed send may never reach SQS.
+- [ ] Use a narrowly scoped database role and temporary AWS credentials. For an SQS-managed encryption key, grant [sqs:SendMessage](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-api-permissions-reference.html) on the Preview queue. The publisher has no need to read S3, receive messages or call a model. [Processes sharing an EC2 instance role share its permissions](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2.html). Plan separate credential boundaries before adding a worker with media access.
+- [ ] Start manually on the planned Ubuntu host. Then try a Linux timer every 30 seconds **during a scheduled synthetic trial only**. Avoid concurrent timer runs. Measure save-to-confirmation time, oldest overdue job, failures, sweep heartbeat and Neon compute time. Frequent queries can prevent [Neon from scaling to zero](https://neon.com/docs/introduction/scale-to-zero). Decide the always-on schedule from those measurements.
+- [ ] Disable the timer and publisher switch. Verify that proof saves and friend reviews still work. Restart, recheck eligibility and recover pending jobs. Do not enable real media, AI credit or historical backfills.
+
+**Phase 3 starts with the Python consumer.** Receiving, claiming, decoding media and calling a model belong to later work. A Phase 2 send confirms only that SQS accepted a job ID.

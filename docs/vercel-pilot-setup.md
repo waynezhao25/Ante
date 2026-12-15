@@ -98,3 +98,78 @@ Start with a new account, create a private pact, and join from a second account 
 | Reload after a redeploy | The pact, proof, and reviews still appear. |
 
 Local development can store media in PostgreSQL. Hosted proof files go from the browser to S3, and Ante verifies the stored file before accepting the check-in. Run the remaining pilot checks on the protected Preview with synthetic proof. See the [pilot design constraints](pilot-design-constraints.md#1-proof-uploads-and-playback) for file size, access, and retry requirements.
+
+### December 13, 2026 pilot verification
+
+Tested local revision `ef56cbf` and the existing protected Preview. The local app source matched the staged Preview source. Typecheck, build, and all 28 regression tests passed with zero skips.
+
+| Check | Result |
+|---|---|
+| Hosted browser proof flow | Desktop and 390 px touch Chromium passed with synthetic inputs. The phone-sized run recovered from camera permission denial, blocked a blank clip, and saved exactly one proof after an interrupted S3 upload. A peer played and sought the video, approved it, and rejected a separate photo with a reason. Desktop uploaded a 4.8 MB photo and a 1920 × 1080 screen time-lapse directly to S3. |
+| Hosted playback permissions | An outsider could play public profile media while the original proof and pact name stayed private. Switching back to Private blocked new outsider requests. S3 rejected the old video link after its expiry. A pact member retained original media access. |
+| Scheduled review | A local browser tested rejection with a reason, clarification within the simulated 24-hour window, follow-up approval, and persistence after an app restart. An outsider could not see the proof, the author could not self-review, and an expired session could not open the attachment. |
+| Hosted ten-account burst | Ten concurrent photo submissions succeeded in 2.34 seconds, with a 1.83-second median save. Ten retries kept one proof per submission. The test stored and read back 312,084 photo bytes, with a 332 ms median browser decode. Each app action body was at most 80 bytes. The synthetic pact was outside its scheduled tracking window. |
+| Cutoff and connection test | Ten concurrent local PostgreSQL finalizations straddled simulated Pacific midnight at a daylight-saving boundary. Five counted on each day. Twenty retries preserved the original day with zero duplicate proofs or credits. A four-connection test pool also passed, with its ten saves taking about 11 ms locally. |
+| Recovery | A logical PostgreSQL dump from a synthetic Neon database restored into a separate Neon database. The rehearsal recovered a sample proof file separately using a local S3-compatible test service and verified its checksum. Ante showed the restored peer approval, served the image to both pact members, and rejected outsider, expired, and anonymous requests. |
+
+The Preview uses a pooled runtime URL and a direct migration URL. Its database reported 112 total connections. Fifty read-only samples observed three or four Preview database backends. The samples can miss short queries and do not measure the number of live Vercel pools. Ante inherits the node-postgres default of 10 clients per app pool. A candidate cap of four per pool would use at most 80 client slots across 20 simultaneous app pools. The estimate assumes 20 pools and budgets conservatively for provider-reserved capacity, migrations, and recovery. Confirm the live app pool count and check whether clients wait during the larger pilot test before selecting the cap. [Neon connection limits](https://neon.com/docs/connect/connection-pooling#connection-limits) · [node-postgres pool sizing](https://node-postgres.com/guides/pool-sizing)
+
+Google’s account-entry page and canceled signup passed on Preview. Next verify signup through consent with a new Google account, camera and playback on physical phones, and the hosted scheduled review across a real cutoff. Managed backup retention, recovery from a live S3 backup, peak connection use, and billed transfer costs still need verification. The Preview kept its Vercel sign-in requirement and the automation credentials were revoked.
+
+### December 13, 2026 readiness run
+
+Tested the existing [protected Preview](https://ante-preview-waynezhao25s-projects.vercel.app/) at `f2bb02c` and the local `pilot/readiness` changes separately. Preview still uses the previous pool settings. No invitations, production deployment, or background assessment jobs were enabled.
+
+| Environment | Evidence |
+|---|---|
+| Clean local install | Node 22.16, PostgreSQL 17 and FFmpeg. `npm ci`, two migration runs through 007, production build, typecheck and 35 tests passed with zero skips. The suite covers the upgrade from 005 with existing media and rejection of missing or dual storage sources. |
+| Local browser | Two accounts on a fresh schema completed signup, invite, simulated capture, review, reload and private/public/private profile changes. A local identity provider exercised Ante’s Google callback with signed test responses. An unverified address was rejected, a verified address created one account, and a later sign-in reused it. |
+| Protected Preview, Chrome at 390 px | Email signup and invite passed. Simulated camera denial, blank recording, retake and canceled discard preserved the draft as expected. An interrupted PUT retried the same key. A peer could seek, approve and reload the result. A profile visitor lost access when the post returned to Private. Google accepted the callback and showed account selection. Cancellation and replay checks passed. |
+| Protected Preview, desktop Chrome | A 4,835,808-byte PNG and simulated 1920 × 1080 desktop recording uploaded directly to S3. App requests were at most 94 bytes. The member received partial video content and the outsider was denied. A fresh request using the expired link returned 403 after 62 seconds. The authorized member reopened the attachment successfully. |
+| Protected Preview, 50 accounts | All 50 small photos counted before the test pact’s midnight. Saves took 3.94 seconds at the median, 3.95 seconds at the 95th percentile and 3.96 seconds for the batch. All 50 retries and reads passed. Database checks found 50 authors and 50 distinct attachments. No rate limits or server errors appeared. One peer requested a revision with a reason. After cutoff the author clarified, the peer approved and the decision persisted on reload. |
+| Isolated Neon database, new four-client pool | Ten finalizations before a real clock boundary and 50 after it landed on the expected dates. After 60 retries, the database had 10 proofs on the first date, 50 on the second and 60 media records. The local suite separately checked each original object key. Reconsideration awarded one credit for the prior day. This exercised database operations from a remote workstation, excluding file transfer. The 50-save batch took 10.17 seconds through one pool. The queue matters under load. |
+| Combined recovery drill | An 18.83-second logical dump and restore between disposable Neon databases recovered all seven migrations, three accounts, one proof and one approval. An encrypted S3 copy restored a synthetic 68-byte PNG to the original key. The SHA-256 digest, content type and peer review matched. Both members could resolve the media reference. The outsider and unsigned S3 read were denied. |
+
+A separate test with a local reservation and real S3 rejected an expired two-second upload link, accepted a new link for the same key and refused a repeat PUT. Two finalizations saved one check-in. The synthetic key and local schema were removed.
+
+The hosted tests used the server clock and an offset chosen only for each synthetic pact to exercise midnight during the run. The automated suite covers Pacific midnight at millisecond precision across the spring daylight-saving change for both 10 and 50 authors. The Preview burst measured small images. Video concurrency and physical capture remain separate checks.
+
+The 50 photos totaled 1,560,429 bytes stored and the same number of bytes read back for the image checks. Image decode took 342 ms at the median and 361 ms at the 95th percentile. App action bodies were 63–80 bytes each. Measure actual billed transfer separately using account usage and the [S3 pricing schedule](https://aws.amazon.com/s3/pricing/). These payload counts exclude other reads and protocol overhead.
+
+Using the [Ohio S3 price list](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/us-east-2/index.json), the 50 PUTs and 50 GETs alone would cost about $0.00027. Keeping those images for a month in Standard would cost about $0.000033. One full download of that group at the [first paid internet transfer rate](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/us-east-2/index.json) would add about $0.00013 before allowances. These estimates exclude verification reads, retakes, video, database and hosting costs.
+
+All temporary Preview browser access credentials were revoked. The rehearsal’s four pacts, 57 synthetic accounts and 53 media objects were removed. Both S3 recovery copies and the disposable databases were checked for absence. A same-bucket copy tests recovery mechanics only. Independent ongoing backups still need a retention policy and a failure domain separate from the active store.
+
+### Running the regression suite
+
+Use a disposable local PostgreSQL database whose role can create schemas. Install FFmpeg on the PATH or set `ANTE_PROOF_FFMPEG_PATH`. From the repository root with `TEST_DATABASE_URL` set in the shell, run the following commands. The migration commands target only the disposable database.
+
+```sh
+DATABASE_URL="${TEST_DATABASE_URL:?Set a disposable local PostgreSQL URL}" npm run db:migrate
+DATABASE_URL="$TEST_DATABASE_URL" npm run db:migrate
+npm run build
+npm run typecheck
+npm test
+```
+
+The test command uses Node’s TypeScript loader and the resolver in `scripts/test-register.mjs`. It stops before running if `TEST_DATABASE_URL` is missing. Check that the summary reports zero skips and zero failures. Tests isolate their rows in temporary schemas. Never point these commands at the live app database.
+
+### Connection budget
+
+The pilot uses [four clients per application pool](../app/database/postgres.ts) with a pooled runtime URL. The observed Neon limit was 112. For planning, allow seven provider slots and twenty for operations, leaving 85. At twenty simultaneous pools, four clients each would allow up to 80 client connections. The number of pools is an assumption. A pooled client and a PostgreSQL backend are different resources. [Neon pooling](https://neon.com/docs/connect/connection-pooling) · [Pool sizing](https://node-postgres.com/guides/pool-sizing)
+
+Twenty-one samples during the 50-account Preview burst saw up to 26 database backends and 11 active, excluding the observer. No sample caught a query running over 500 ms. Sampling can miss brief peaks. After deploying the new cap to protected Preview, repeat the same burst and compare wait time, failures and latency. Keep the migration and recovery clients on direct connections.
+
+### Recovery procedure
+
+1. Use synthetic data in two unique disposable databases. Record the source migration list, review, media type, object key and SHA-256 digest. Keep the backup encrypted, restrict access to the recovery operator and use TLS for every connection. Never put signed links, personal media or credentials in the test log.
+2. Take a custom-format `pg_dump` using the direct source connection and verify the archive with `pg_restore --list`. Restore to the empty destination with `pg_restore --no-owner --no-privileges --exit-on-error --single-transaction`. Check the migration ledger, counts, review and media reference. Keep the app pointed at the original environment throughout.
+3. Verify a separate encrypted object copy against the digest. For a drill, use only a new random synthetic key. Restore from that copy using [create-only writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html) and verify the bytes again. Never overwrite an existing file. Keep the bucket private and scope temporary role sessions to the exact test keys. Keep deletion permission separate from the app role.
+4. Check that the restored author and peer can resolve the attachment, the outsider cannot, and the original approval still appears. Verify that unsigned requests fail. Close all clients before removing the disposable databases. Verify removal of the test keys and temporary credentials.
+5. Before inviting people, confirm the managed restore window and earliest restore point in Neon, choose independent backup retention and test the recovery procedure for that backup. The Vercel storage integration only exposed region and auth metadata for the store.
+
+### Decisions before invitations
+
+- Private recordings stay until the author deletes them, including after a pact ends. Making a profile post private changes visibility. It does not delete the original. The expired-upload cleanup job only handles abandoned uploads. Author deletion of saved recordings, how restored backups honor deletions and who handles requests remain open implementation work.
+- Check physical phone permissions, recording, upload and peer playback, plus real consent for a Google email new to Ante. The connected iPhone did not have Web Inspector enabled. The signed local identity test does not grant real Google consent.
+- Confirm the 60-second link lifetime, invitation list and launch with the owner. Keep Preview protected until the remaining checks pass.

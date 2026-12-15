@@ -9,7 +9,7 @@ import { loadPendingProofAnalysis, readProofMedia, resolveProofAnalysis, storeCa
 import { findProofUpload, finishProofUpload, reserveProofUpload } from "./proof-uploads";
 import { claimExpiredProofUploads, countExpiredProofUploads } from "./proof-upload-cleanup.mjs";
 import { storeProofClarification, storeProofReview } from "./proof-reviews";
-import { db } from "./postgres";
+import { createDatabasePool, db } from "./postgres";
 import { readMemberProfile, readOwnProfile, readProfilePhoto, updateProfileDetails, upsertProfile } from "./profiles";
 import { addProfilePost, readOwnPosts, readPostMedia, readPublicPosts, updatePostVisibility } from "./profile-posts";
 
@@ -22,7 +22,7 @@ async function pilot(t: TestContext) {
   const admin = new Pool({ connectionString: testDatabaseUrl });
   const scoped = new URL(testDatabaseUrl);
   scoped.searchParams.set("options", `-c search_path=${schema}`);
-  const sql = new Pool({ connectionString: scoped.href });
+  const sql = createDatabasePool(scoped.href);
   t.after(async () => {
     await sql.end();
     try {
@@ -476,3 +476,49 @@ test("proof cleanup can claim a newer expired reservation ahead of an older recu
   assert.deepEqual(await claimExpiredProofUploads(sql, 1), [{ object_key: newer.upload.object_key }]);
   assert.deepEqual(await claimExpiredProofUploads(sql, 1), [{ object_key: older.upload.object_key }]);
 });
+
+for (const size of [10, 50]) {
+  test(`handles ${size} simultaneous check-ins and replays across Pacific midnight`, { skip }, async (t) => {
+    const { sql } = await pilot(t);
+    const cutoff = Date.parse("2026-03-08T08:00:00Z");
+    await sql.query("UPDATE pacts SET first_day='2026-03-07', tracking_from='2026-03-07' WHERE id=1");
+    await sql.query(`
+      INSERT INTO users (id, email, hash)
+      SELECT i, i || '@example.test', '' FROM generate_series(101, $1::int) i
+    `, [100 + size]);
+    await sql.query("INSERT INTO members (user_id, pact) SELECT id, 1 FROM users WHERE id > 100");
+
+    const entries = Array.from({ length: size }, (_, i) => ({
+      author: 101 + i,
+      accepted: cutoff + i - size / 2,
+      capture: { submissionId: randomUUID(), title: "Study", explanation: "",
+        objectKey: `proofs/${randomUUID()}`, contentType: "image/png" as const },
+    }));
+    const start = performance.now();
+    const saved = await Promise.all(entries.map(({ author, capture, accepted }) =>
+      storeCapturedProof(sql, 1, author, capture, accepted)));
+    t.diagnostic(`${size} writes in ${Math.round(performance.now() - start)} ms, ${sql.totalCount} clients`);
+    assert.ok(saved.every(entry => entry.proofId !== null));
+
+    const retries = await Promise.all(entries.map(({ author, capture }) =>
+      storeCapturedProof(sql, 1, author, capture, cutoff + 1000)));
+    assert.ok(retries.every(entry => entry.member && entry.proofId === null));
+    const { rows } = await sql.query(`
+      SELECT author, scheduled_day::text AS day, object_key FROM proofs
+      JOIN proof_media ON proof_media.id = image_key ORDER BY author
+    `);
+    assert.deepEqual(rows, entries.map(({ author, accepted, capture }) => ({
+      author, day: accepted < cutoff ? "2026-03-07" : "2026-03-08", object_key: capture.objectKey,
+    })));
+    assert.equal((await sql.query("SELECT count(*)::int AS n FROM proof_media")).rows[0].n, size);
+    const decisions = await Promise.all(saved.map(({ proofId }) =>
+      storeProofReview(sql, proofId!, 2, "approved", "", cutoff + 2000)));
+    assert.ok(decisions.every(Boolean));
+    const { pacts } = await readPactWorkspace(sql, 2, new Date(cutoff + 3000));
+    const authors = pacts.find(pact => pact.id === "1")!.checkIns.filter(member => Number(member.memberId) > 100);
+    assert.equal(authors.length, size);
+    assert.ok(authors.every(member => member.streak === 1));
+    assert.equal(sql.waitingCount, 0);
+    assert.ok(sql.totalCount <= 4, "The pilot should use at most four clients per pool.");
+  });
+}

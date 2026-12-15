@@ -7,7 +7,13 @@ export function db() {
   if (pool) return pool;
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is required.");
-  pool = new Pool({ connectionString });
+  pool = createDatabasePool(connectionString);
+  return pool;
+}
+
+export function createDatabasePool(connectionString: string) {
+  // Budget 80 clients across 20 active pilot pools. Migrations use a separate direct connection.
+  const pool = new Pool({ connectionString, max: 4 });
   pool.on("error", (error) => console.error("Idle PostgreSQL connection failed.", error.message));
   return pool;
 }

@@ -189,5 +189,5 @@ The pilot schema connects accounts, pacts, and peer reviews to proof captured in
 
 ## Open questions
 
-- **Capture limits** include supported formats, recording length, time-lapse speed, and retention.
+- **Capture limits** include supported formats, recording length and time-lapse speed. Private recordings stay until the author deletes them. The deletion workflow and backup retention are still pending.
 - **Make-up tasks.** Decide how members confirm completion of an agreed task.

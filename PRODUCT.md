@@ -51,10 +51,14 @@ Members choose which of their proofs to publish on their profile. Posts start pr
 
 The MVP excludes solo or public pacts, LeetCode account integration, and time-based rules. Pact obligations are nonfinancial. The product scope excludes cash stakes, balances owed, and payouts.
 
+### Recording retention
+
+Private recordings stay available after a pact ends until the author deletes them. Changing profile visibility leaves the original recording in the pact. The deletion workflow for saved recordings is still planned.
+
 ### Open decisions
 
 - Exact audience age range and any additional audience-specific requirements.
-- How long proof attachments are kept.
+- How to handle author deletion requests and expiry of backup copies.
 - How members confirm they completed an agreed make-up task.
 
 ## Brand Commitments

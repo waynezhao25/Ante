@@ -79,10 +79,12 @@ Use Vercel for Ante’s first hosted deployment. The goal is to get the app runn
 
 - [x] Record the required configuration, migration command, and smoke-test steps. Capture the expected behavior for an expired session, a request from outside a pact, and a retry of the same proof. [Vercel pilot setup](../../vercel-pilot-setup.md)
 - [x] Connect hosted PostgreSQL to Vercel Preview, apply the migrations, and verify email sign-up and pact membership with two synthetic accounts.
-- [ ] List the hosting requirements for the pilot. Include a managed PostgreSQL instance, server-side secrets, a connection limit sized for the runtime, a migration step, and a backup and restore check before storing pilot data. Keep app hosting and database access in the same region where practical. [PostgreSQL backup and restore](https://www.postgresql.org/docs/current/backup.html)
-- [ ] Configure private object storage for photos and video. Verify that membership controls access to both formats. Schedule background proof analysis as follow-up work.
+- [x] List the hosting requirements for the pilot. Include a managed PostgreSQL instance, server-side secrets, a connection limit sized for the runtime, a migration step, and a backup and restore check before storing pilot data. Keep app hosting and database access in the same region where practical. [PostgreSQL backup and restore](https://www.postgresql.org/docs/current/backup.html)
+- [x] Configure private object storage for photos and video. Verify that membership controls access to both formats. Schedule background proof analysis as follow-up work.
 
 **Ready for infrastructure when** a fresh database can be set up from the documented steps and two friends can complete the invite, in-app capture, and review flow on PostgreSQL, including the cutoff and access checks.
+
+Stage 7 remains open until the remaining [pilot checks](../../vercel-pilot-setup.md#decisions-before-invitations) and hosted connection and recovery checks pass.
 
 ### Follow-up hosting comparison
 

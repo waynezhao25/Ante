@@ -1,6 +1,6 @@
 # Phase 2 · Build the Python SQS publisher
 
-[Infrastructure roadmap](superpowers/plans/2026-12-13-proof-reader-infrastructure.md) · [Database and message contract](proof-review-contract.md) · Planned, December 14, 2026
+[Infrastructure roadmap](superpowers/plans/2026-12-13-proof-reader-infrastructure.md) · [Database and message contract](proof-review-contract.md) · Local reservations implemented, December 15, 2026
 
 **Save a synthetic proof once and recover from an SQS outage without asking the author to resubmit.** At the end, PostgreSQL should hold one proof, one job with a recorded SQS confirmation, and zero AI attempts. A friend can review the proof throughout.
 
@@ -33,27 +33,36 @@ The Python publisher owns first sends and retries. This keeps the delivery code 
 ```text
 proof_reader/__init__.py
 proof_reader/publisher.py
-tests/test_publisher.py
+proof_reader/tests/test_publisher.py
 ```
 
-- [ ] In the test, pick the fixed UUID below. Call `encode_job(job_id)` with a Python `UUID`. Parse its return value with `json.loads` and compare the **whole dictionary** with the expected one-field object.
-- [ ] Use `import json` and `from uuid import UUID`. Start with the stub `def encode_job(job_id: UUID) -> str:` and `raise NotImplementedError`. Run the test once to confirm it fails for that reason. Then implement the function with `json.dumps` and `str(job_id)`.
-- [ ] Add a fake sender that records each body in memory and returns a simulated message ID. Give it a failure mode for the retry exercise. Real AWS credentials and a running database are unnecessary here.
+- [x] Encode a Python `UUID` as a string with `encode_job(job_id)`.
+- [x] Pass the fixed ID below to `send_job()`. Parse the sent message with `json.loads` and compare the **whole dictionary** with the expected one-field object.
+- [x] Add a fake sender that records each body in memory and returns a simulated message ID. Give it a failure mode for the retry exercise. Real AWS credentials and a running database are unnecessary here.
 
 ```json
 {"job_id":"bcea1b70-6265-4d35-a81c-4c2a5a5ca3cd"}
 ```
 
-From `services/proof-reader/`, run `python3 -m unittest discover -s tests -v`. The test passes when only the canonical job UUID crosses the queue boundary. Leave media, S3 keys, URLs, proof IDs, account information and captions out of messages and logs.
+From `services/proof-reader/`, run `python3 -m unittest proof_reader.tests.test_publisher -v`. The test passes when only the canonical job UUID crosses the queue boundary. Leave media, S3 keys, URLs, proof IDs, account information and captions out of messages and logs.
 
 ## 3. Reserve work in PostgreSQL
 
-Add `proof_reader/database.py`, a dependency file for Psycopg 3, and `tests/test_database.py`. Use real PostgreSQL for locking tests. Give each test a unique schema on local `ante_test`, load migrations 001 through 008 in order and drop the schema afterward. Require an explicit local `TEST_DATABASE_URL`. Never fall back to the app database.
+[reserve_next()](../services/proof-reader/proof_reader/database.py) takes an idle Psycopg connection. It returns a job UUID after committing the reservation, or `None` if publishing is disabled or no eligible job is due. It marks obsolete jobs skipped before looking for the next candidate. Discard or release the connection before calling the sender.
 
-- [ ] Build `reserve_next()`. Require an enabled trial, a server-controlled list of synthetic pacts and the old inline check disabled. An empty list or disabled switch means no work. Select only `shadow`, `synthetic-v1` jobs with state `ready`, no `published_at`, zero worker attempts and a due `next_publish_at`. Order by due time then ID.
-- [ ] Use a short [Psycopg transaction](https://www.psycopg.org/psycopg3/docs/basic/transactions.html). Acquire the proof lock before the job lock, matching [peer review](../app/database/proof-reviews.ts). Use [SKIP LOCKED](https://www.postgresql.org/docs/17/sql-select.html#SQL-FOR-UPDATE-SHARE) to move past busy rows. Recheck eligibility in a fresh statement after locking.
-- [ ] Check active enrollment, membership, scheduled day, linked media, `assessment='unavailable'`, peer decision, clarification and deadline. Compare the database clock in milliseconds with `proofs.review_deadline`. Mark an obsolete job `skipped` with the matching `stop_code` and `finished_at`. A paused publisher leaves jobs alone.
-- [ ] For an eligible job, increment `publish_attempts` and advance `next_publish_at` **before committing**. Try delays of 30, 60, 120, 240 and then 300 seconds. These are starting values. A crash immediately after commit must leave a recoverable job.
+The trial defaults to disabled. Pass `enabled=True` and `synthetic_pact_ids` from trusted server configuration. The inline AI switch `ANTE_PROOF_AI_ENABLED=1` disables reservations. The function does not send messages or start AI runs.
+
+[Database tests](../services/proof-reader/proof_reader/tests/test_database.py) create a unique schema per test in local `ante_test`, apply the migrations and load a [synthetic fixture](../services/proof-reader/proof_reader/tests/synthetic-proof.sql). Each schema is dropped after its test. With `TEST_DATABASE_URL` exported for `127.0.0.1:55432/ante_test`, run the following from the repo root. Without the variable, only the offline sender tests run.
+
+```sh
+cd services/proof-reader
+.venv/bin/python -m unittest discover -s proof_reader/tests -v
+```
+
+- [x] Build `reserve_next()`. Require an enabled trial, a server-controlled list of synthetic pacts and the old inline check disabled. An empty list or disabled switch means no work. Select only `shadow`, `synthetic-v1` jobs with state `ready`, no `published_at`, zero worker attempts and a due `next_publish_at`. Order by due time then ID.
+- [x] Use a short [Psycopg transaction](https://www.psycopg.org/psycopg3/docs/basic/transactions.html). Acquire the proof lock before the job lock, matching [peer review](../app/database/proof-reviews.ts). Use [SKIP LOCKED](https://www.postgresql.org/docs/17/sql-select.html#SQL-FOR-UPDATE-SHARE) to move past busy rows. Recheck eligibility in a fresh statement after locking.
+- [x] Check active enrollment, membership, scheduled day, linked media, `assessment='unavailable'`, peer decision, clarification and deadline. Compare the database clock in milliseconds with `proofs.review_deadline`. Mark an obsolete job `skipped` with the matching `stop_code` and `finished_at`. A paused publisher leaves jobs alone.
+- [x] For an eligible job, increment `publish_attempts` and advance `next_publish_at` **before committing**. Try delays of 30, 60, 120, 240 and then 300 seconds. These are starting values. A crash immediately after commit must leave a recoverable job.
 
 **Checkpoint** — have two connections race for one job. Only one should reserve it. During a simulated slow send, another connection must be able to lock the proof for peer review.
 
@@ -61,7 +70,7 @@ Add `proof_reader/database.py`, a dependency file for Psycopg 3, and `tests/test
 
 Write `publish_one()` in `publisher.py`. Give it a database interface and a sender function. This allows the exact same delivery logic to run with the fake or with AWS.
 
-1. Reserve one job. Return early if disabled, empty or skipped.
+1. Call `reserve_next()`. Return early if it returns `None`.
 2. Release the database transaction and connection. Send the encoded ID.
 3. On a valid SQS acknowledgement, call `mark_published(job_id)`. Set only `published_at` where it is still null. The worker may already have started.
 4. On timeout, missing acknowledgement or a failed confirmation write, report the error and leave delivery unconfirmed. Reuse the same job ID when due. Pause and alert on configuration or permission errors.

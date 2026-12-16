@@ -1,0 +1,259 @@
+import os
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Barrier
+from unittest.mock import patch
+from urllib.parse import urlsplit
+from uuid import UUID, uuid4
+
+import psycopg
+from psycopg import sql
+
+from proof_reader.database import reserve_next
+from proof_reader.publisher import send_job
+
+
+HERE = Path(__file__).resolve().parent
+MIGRATIONS = HERE.parents[3] / "app" / "database" / "migrations"
+JOB_ID = UUID("bcea1b70-6265-4d35-a81c-4c2a5a5ca3cd")
+
+
+def reserve(conn):
+    return reserve_next(conn, enabled=True, synthetic_pact_ids=[1])
+
+
+@unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "Set TEST_DATABASE_URL to local ante_test")
+class ReservationTests(unittest.TestCase):
+    def setUp(self):
+        self.url = os.environ["TEST_DATABASE_URL"]
+        target = urlsplit(self.url)
+        if (target.scheme not in {"postgresql", "postgres"}
+                or target.hostname != "127.0.0.1" or target.port != 55432
+                or target.path != "/ante_test" or target.query or target.fragment):
+            self.fail("Use local ante_test at 127.0.0.1:55432")
+
+        self.enterContext(patch.dict(os.environ, ANTE_PROOF_AI_ENABLED="0"))
+        self.schema = "ante_fixture_" + uuid4().hex
+        name = sql.Identifier(self.schema)
+        self.db = self.enterContext(self.connect())
+        self.assertEqual(self.db.execute("SELECT current_database()").fetchone(), ("ante_test",))
+        self.db.execute(sql.SQL("CREATE SCHEMA {}").format(name))
+        self.addCleanup(self.db.execute, sql.SQL("DROP SCHEMA {} CASCADE").format(name))
+        with self.db.transaction():
+            for migration in sorted(MIGRATIONS.glob("[0-9][0-9][0-9]-*.sql")):
+                self.db.execute(migration.read_text())
+            self.db.execute((HERE / "synthetic-proof.sql").read_text())
+
+    def connect(self):
+        return psycopg.connect(
+            self.url, autocommit=True, connect_timeout=4,
+            options=f"-c search_path={self.schema} -c lock_timeout=1500 -c statement_timeout=5000",
+        )
+
+    def add_jobs(self, count):
+        # Fresh submission IDs and object references, with the same schedule as proof 101.
+        rows = self.db.execute("""
+            WITH media AS (
+                INSERT INTO proof_media (id, object_key)
+                SELECT gen_random_uuid(), 'proofs/' || gen_random_uuid()
+                FROM generate_series(1, %s) RETURNING id
+            ), submitted AS (
+                INSERT INTO proofs (pact, author, title, explanation, submitted_at,
+                    submission_id, image_key, media_content_type, pact_day, scheduled_day,
+                    cutoff_at, review_deadline, assessment)
+                SELECT p.pact, p.author, p.title, '', p.submitted_at, gen_random_uuid(),
+                    m.id, p.media_content_type, p.pact_day, p.scheduled_day,
+                    p.cutoff_at, p.review_deadline, p.assessment
+                FROM proofs p CROSS JOIN media m WHERE p.id=101 RETURNING id
+            )
+            INSERT INTO proof_review_jobs (proof_id, pipeline_version)
+            SELECT id, 'synthetic-v1' FROM submitted RETURNING id
+        """, (count,)).fetchall()
+        return [row[0] for row in rows]
+
+    def test_reservation_commits_before_send_and_leaves_proof_unchanged(self):
+        before = self.db.execute("SELECT * FROM proofs").fetchone()
+        job = reserve(self.db)
+        self.assertEqual(job, JOB_ID)
+        with self.connect() as observer:
+            with observer.transaction():
+                observer.execute("SELECT id FROM proofs FOR UPDATE NOWAIT")
+                row = observer.execute("""
+                    SELECT state, publish_attempts, next_publish_at > clock_timestamp(),
+                           published_at, attempt_count, lease_token
+                    FROM proof_review_jobs FOR UPDATE NOWAIT
+                """).fetchone()
+                self.assertEqual(row, ("ready", 1, True, None, 0, None))
+        self.assertIsNone(reserve(self.db))
+        self.assertEqual(self.db.execute("SELECT * FROM proofs").fetchone(), before)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM proof_analysis_runs").fetchone(), (0,))
+
+    def test_disabled_empty_wrong_pact_and_inline_ai_leave_job_untouched(self):
+        self.assertIsNone(reserve_next(self.db, synthetic_pact_ids=[1]))
+        self.assertIsNone(reserve_next(self.db, enabled=True))
+        self.assertIsNone(reserve_next(self.db, enabled=True, synthetic_pact_ids=[2]))
+        with patch.dict(os.environ, ANTE_PROOF_AI_ENABLED="1"):
+            self.assertIsNone(reserve(self.db))
+        self.assertEqual(reserve(self.db), JOB_ID)
+
+    def test_excludes_published_deferred_started_and_other_pipelines(self):
+        for change in [
+            "UPDATE proof_review_jobs SET published_at=clock_timestamp()",
+            "UPDATE proof_review_jobs SET next_publish_at=clock_timestamp()+interval '1 hour'",
+            "UPDATE proof_review_jobs SET attempt_count=1",
+            "UPDATE proof_review_jobs SET state='completed', attempt_count=1, finished_at=clock_timestamp()",
+            "UPDATE proof_review_jobs SET pipeline_version='other-v1'",
+        ]:
+            with self.subTest(change=change):
+                self.db.execute(change)
+                self.assertIsNone(reserve(self.db))
+                self.assertEqual(self.db.execute(
+                    "SELECT publish_attempts FROM proof_review_jobs"
+                ).fetchone(), (0,))
+                self.db.execute("""
+                    UPDATE proof_review_jobs SET state='ready', published_at=NULL,
+                        next_publish_at=clock_timestamp(), attempt_count=0,
+                        finished_at=NULL, pipeline_version='synthetic-v1'
+                """)
+        self.assertEqual(reserve(self.db), JOB_ID)
+
+    def test_obsolete_proofs_are_skipped_without_a_send_attempt(self):
+        self.add_jobs(4)
+        self.db.execute("""
+            INSERT INTO reviews VALUES (101, 20, 'approved', '', 1), (3, 20, 'rejected', 'Try again', 1);
+            UPDATE proofs SET review_deadline=0 WHERE id=1;
+            UPDATE proofs SET review_deadline=NULL WHERE id=2;
+            UPDATE proofs SET clarification='Clarified', clarified_at=1 WHERE id=3;
+            UPDATE proofs SET scheduled_day=NULL WHERE id=4;
+        """)
+        self.assertIsNone(reserve(self.db))
+        rows = self.db.execute("""
+            SELECT stop_code FROM proof_review_jobs WHERE state='skipped'
+              AND finished_at IS NOT NULL AND publish_attempts=0 AND published_at IS NULL
+        """).fetchall()
+        self.assertCountEqual([row[0] for row in rows],
+                              ["peer_decided", "expired", "expired", "clarified", "ineligible"])
+
+    def test_skips_stale_job_then_reserves_next_eligible_job(self):
+        other, = self.add_jobs(1)
+        self.db.execute("UPDATE proofs SET assessment='pending' WHERE id=101")
+        self.assertEqual(reserve(self.db), other)
+        self.assertEqual(self.db.execute(
+            "SELECT stop_code FROM proof_review_jobs WHERE proof_id=101"
+        ).fetchone(), ("ineligible",))
+
+    def test_failed_send_is_recoverable_after_restart_with_capped_backoff(self):
+        def timeout(body):
+            raise TimeoutError("Simulated outage")
+
+        with self.assertRaises(TimeoutError):
+            send_job(reserve(self.db), timeout)
+        with self.connect() as restarted:
+            self.assertIsNone(reserve(restarted))
+            for count, delay in enumerate([30, 60, 120, 240, 300, 300], start=1):
+                attempts, worker_attempts, remaining = restarted.execute("""
+                    SELECT publish_attempts, attempt_count,
+                           extract(epoch FROM next_publish_at - clock_timestamp())
+                    FROM proof_review_jobs
+                """).fetchone()
+                self.assertEqual((attempts, worker_attempts), (count, 0))
+                self.assertAlmostEqual(float(remaining), delay, delta=3)
+                if count < 6:
+                    restarted.execute("UPDATE proof_review_jobs SET next_publish_at=clock_timestamp()")
+                    self.assertEqual(reserve(restarted), JOB_ID)
+
+    def test_peer_decision_during_backoff_stops_a_retry(self):
+        self.assertEqual(reserve(self.db), JOB_ID)
+        with self.connect() as peer:
+            peer.execute("INSERT INTO reviews VALUES (101, 20, 'approved', '', 1)")
+        self.db.execute("UPDATE proof_review_jobs SET next_publish_at=clock_timestamp()")
+        self.assertIsNone(reserve(self.db))
+        self.assertEqual(self.db.execute("""
+            SELECT state, stop_code, publish_attempts, attempt_count FROM proof_review_jobs
+        """).fetchone(), ("skipped", "peer_decided", 1, 0))
+
+    def test_accepts_video_and_skips_proof_without_media(self):
+        video, = self.add_jobs(1)
+        self.db.execute("""
+            UPDATE proofs SET image_key=NULL, media_content_type=NULL,
+                submission_id=NULL, explanation='Text only' WHERE id=101;
+            UPDATE proofs SET video_key=image_key, image_key=NULL,
+                media_content_type='video/mp4' WHERE id<>101;
+        """)
+        self.assertEqual(reserve(self.db), video)
+        self.assertIsNone(reserve(self.db))
+        self.assertEqual(self.db.execute("""
+            SELECT stop_code, publish_attempts FROM proof_review_jobs WHERE proof_id=101
+        """).fetchone(), ("ineligible", 0))
+
+    def test_failed_reservation_rolls_back_and_can_be_retried(self):
+        self.db.execute("""
+            ALTER TABLE proof_review_jobs ADD CONSTRAINT fail_publish CHECK (publish_attempts = 0)
+        """)
+        with self.assertRaises(psycopg.errors.CheckViolation):
+            reserve(self.db)
+        self.assertEqual(self.db.execute("""
+            SELECT publish_attempts, next_publish_at <= clock_timestamp() FROM proof_review_jobs
+        """).fetchone(), (0, True))
+        self.db.execute("ALTER TABLE proof_review_jobs DROP CONSTRAINT fail_publish")
+        self.assertEqual(reserve(self.db), JOB_ID)
+
+    def test_ten_jobs_are_reserved_by_due_time_then_id(self):
+        others = self.add_jobs(9)
+        self.db.execute("""
+            UPDATE proof_review_jobs
+            SET next_publish_at = statement_timestamp() - interval '1 minute'
+            WHERE proof_id <> 101
+        """)
+        self.assertEqual([reserve(self.db) for _ in range(10)], sorted(others) + [JOB_ID])
+        self.assertIsNone(reserve(self.db))
+
+    def test_two_publishers_race_for_one_job(self):
+        barrier = Barrier(2, timeout=5)
+
+        def compete():
+            with self.connect() as conn:
+                barrier.wait()
+                return reserve(conn)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            calls = [pool.submit(compete) for _ in range(2)]
+            self.assertCountEqual([call.result() for call in calls], [JOB_ID, None])
+        self.assertEqual(self.db.execute("SELECT publish_attempts FROM proof_review_jobs").fetchone(), (1,))
+
+    def test_skips_locks_on_either_proof_or_job(self):
+        second, third = self.add_jobs(2)
+        self.db.execute("""
+            UPDATE proof_review_jobs SET next_publish_at = statement_timestamp() -
+                CASE WHEN proof_id = 101 THEN interval '1 minute' ELSE interval '1 second' END
+        """)
+        with self.connect() as blocker, blocker.transaction():
+            blocker.execute("SELECT id FROM proofs WHERE id=101 FOR UPDATE")
+            blocker.execute("SELECT id FROM proof_review_jobs WHERE id=%s FOR UPDATE", (second,))
+            self.assertEqual(reserve(self.db), third)
+            self.assertIsNone(reserve(self.db))
+        self.assertEqual(reserve(self.db), JOB_ID)
+        self.assertEqual(reserve(self.db), second)
+
+    def test_concurrent_publishers_reserve_each_of_50_jobs_once(self):
+        expected = [JOB_ID] + self.add_jobs(49)
+        barrier = Barrier(3, timeout=5)
+
+        def drain():
+            with self.connect() as conn:
+                barrier.wait()
+                return list(iter(lambda: reserve(conn), None))
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            calls = [pool.submit(drain) for _ in range(3)]
+            self.assertCountEqual([job for call in calls for job in call.result()], expected)
+        self.assertEqual(self.db.execute("""
+            SELECT count(*) FROM proof_review_jobs WHERE publish_attempts=1 AND attempt_count=0
+        """).fetchone(), (50,))
+
+    def test_refuses_a_nested_transaction_that_would_hold_locks_during_send(self):
+        with self.db.transaction():
+            with self.assertRaises(RuntimeError):
+                reserve(self.db)
+        self.assertEqual(reserve(self.db), JOB_ID)

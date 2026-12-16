@@ -3,6 +3,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 class CommandTests(unittest.TestCase):
@@ -49,3 +50,43 @@ class CommandTests(unittest.TestCase):
         self.assertIn("confirmed=1 ", result.stdout)
         self.assertIn("elapsed_ms=", result.stdout)
         self.assertNotIn("job_id", result.stdout + result.stderr)
+
+    def test_preview_requires_once(self):
+        result = self.run_cli("--preview-sqs")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("requires --once", result.stderr)
+
+    def test_preview_requires_dedicated_settings_before_contacting_aws(self):
+        env = {
+            "ANTE_PREVIEW_DATABASE_URL": "",
+            "ANTE_PREVIEW_SQS_QUEUE_URL": "",
+            "ANTE_PREVIEW_SYNTHETIC_PACT_IDS": "",
+            "AWS_EC2_METADATA_DISABLED": "true",
+        }
+        for key, value in [
+            ("ANTE_PREVIEW_DATABASE_URL", "postgresql://test:private@127.0.0.1:1/preview"),
+            ("ANTE_PREVIEW_SYNTHETIC_PACT_IDS", "5"),
+            ("ANTE_PREVIEW_SQS_QUEUE_URL", "https://sqs.us-east-2.amazonaws.com/123456789012/live"),
+            ("ANTE_PREVIEW_SQS_QUEUE_URL", ""),
+        ]:
+            with patch.dict(os.environ, env):
+                result = self.run_cli("--once", "--preview-sqs")
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(key, result.stderr)
+            self.assertNotIn("private", result.stderr)
+            env[key] = value
+
+    def test_preview_rejects_implicit_database_and_ambiguous_pact_ids(self):
+        settings = {
+            "ANTE_PREVIEW_DATABASE_URL": "postgresql://",
+            "ANTE_PREVIEW_SYNTHETIC_PACT_IDS": "1_0",
+            "ANTE_PREVIEW_SQS_QUEUE_URL": "",
+        }
+        with patch.dict(os.environ, settings):
+            result = self.run_cli("--once", "--preview-sqs")
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("ANTE_PREVIEW_DATABASE_URL", result.stderr)
+            os.environ["ANTE_PREVIEW_DATABASE_URL"] = "postgresql://127.0.0.1/preview"
+            result = self.run_cli("--once", "--preview-sqs")
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("ANTE_PREVIEW_SYNTHETIC_PACT_IDS", result.stderr)

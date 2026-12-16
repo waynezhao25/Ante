@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -11,7 +12,8 @@ import psycopg
 from psycopg import sql
 
 from proof_reader.database import mark_published, reserve_next
-from proof_reader.publisher import send_job
+from proof_reader.publisher import publish_one, send_job
+from proof_reader.tests.test_publisher import FakeSender
 
 
 HERE = Path(__file__).resolve().parent
@@ -24,7 +26,7 @@ def reserve(conn):
 
 
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "Set TEST_DATABASE_URL to local ante_test")
-class ReservationTests(unittest.TestCase):
+class DatabaseTestCase(unittest.TestCase):
     def setUp(self):
         self.url = os.environ["TEST_DATABASE_URL"]
         target = urlsplit(self.url)
@@ -72,6 +74,8 @@ class ReservationTests(unittest.TestCase):
         """, (count,)).fetchall()
         return [row[0] for row in rows]
 
+
+class ReservationTests(DatabaseTestCase):
     def test_reservation_commits_before_send_and_leaves_proof_unchanged(self):
         before = self.db.execute("SELECT * FROM proofs").fetchone()
         job = reserve(self.db)
@@ -317,3 +321,114 @@ class ReservationTests(unittest.TestCase):
         self.assertEqual(self.db.execute(
             "SELECT publish_attempts FROM proof_review_jobs WHERE id=%s", (JOB_ID,)
         ).fetchone(), (1,))
+
+
+class PublishOneTests(DatabaseTestCase):
+    def publish(self, send):
+        return publish_one(self.connect, send, enabled=True, synthetic_pact_ids=[1])
+
+    def test_disabled_trial_does_not_connect_or_send(self):
+        self.assertIsNone(publish_one(self.fail, self.fail, synthetic_pact_ids=[1]))
+        self.assertIsNone(publish_one(self.fail, self.fail, enabled=True))
+        with patch.dict(os.environ, ANTE_PROOF_AI_ENABLED="1"):
+            self.assertIsNone(publish_one(self.fail, self.fail, enabled=True, synthetic_pact_ids=[1]))
+
+    def test_ignores_a_job_outside_the_enrolled_pacts(self):
+        self.assertIsNone(publish_one(self.connect, self.fail, enabled=True, synthetic_pact_ids=[2]))
+        self.assertEqual(reserve(self.db), JOB_ID)
+
+    def test_only_sends_one_job_after_releasing_the_reservation(self):
+        other, = self.add_jobs(1)
+        connections = []
+        queue = FakeSender()
+
+        def connect():
+            conn = self.connect()
+            connections.append(conn)
+            return conn
+
+        def send(body):
+            self.assertTrue(connections[0].closed)
+            with self.db.transaction():
+                self.db.execute("SELECT id FROM proofs FOR UPDATE NOWAIT")
+                row = self.db.execute("""
+                    SELECT publish_attempts, published_at FROM proof_review_jobs
+                    WHERE id=%s FOR UPDATE NOWAIT
+                """, (JOB_ID,)).fetchone()
+                self.assertEqual(row, (1, None))
+            return queue.send(body)
+
+        result = publish_one(connect, send, enabled=True, synthetic_pact_ids=[1])
+        self.assertEqual(result, JOB_ID)
+        self.assertTrue(all(conn.closed for conn in connections))
+        self.assertEqual([json.loads(body) for body in queue.messages], [{"job_id": str(JOB_ID)}])
+        rows = self.db.execute("""
+            SELECT id, published_at IS NOT NULL, publish_attempts, attempt_count FROM proof_review_jobs
+        """).fetchall()
+        self.assertCountEqual(rows, [(JOB_ID, True, 1, 0), (other, False, 0, 0)])
+
+    def test_timeout_then_retry_confirms_same_job_without_resubmission(self):
+        before = self.db.execute("SELECT * FROM proofs").fetchall()
+        sent = []
+
+        def timeout(body):
+            sent.append(json.loads(body))
+            raise TimeoutError("No receipt")
+
+        with self.assertRaises(TimeoutError):
+            self.publish(timeout)
+        self.assertIsNone(self.publish(self.fail))
+        self.assertEqual(self.db.execute("""
+            SELECT published_at, publish_attempts, next_publish_at > clock_timestamp()
+            FROM proof_review_jobs
+        """).fetchone(), (None, 1, True))
+
+        self.db.execute("UPDATE proof_review_jobs SET next_publish_at=clock_timestamp()")
+        queue = FakeSender()
+        self.assertEqual(self.publish(queue.send), JOB_ID)
+        self.assertEqual(sent, [{"job_id": str(JOB_ID)}])
+        self.assertEqual([json.loads(body) for body in queue.messages], sent)
+        self.assertEqual(self.db.execute("""
+            SELECT published_at IS NOT NULL, publish_attempts, attempt_count FROM proof_review_jobs
+        """).fetchone(), (True, 2, 0))
+        self.assertEqual(self.db.execute("SELECT * FROM proofs").fetchall(), before)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM proof_analysis_runs").fetchone(), (0,))
+
+    def test_missing_receipt_leaves_delivery_unconfirmed(self):
+        with self.assertRaises(RuntimeError):
+            self.publish(lambda body: {})
+        self.assertEqual(self.db.execute("""
+            SELECT published_at, publish_attempts FROM proof_review_jobs
+        """).fetchone(), (None, 1))
+
+    def test_confirmation_write_failure_allows_redelivery_of_same_id(self):
+        queue = FakeSender()
+        self.db.execute("""
+            ALTER TABLE proof_review_jobs ADD CONSTRAINT fail_confirmation CHECK (published_at IS NULL)
+        """)
+        with self.assertRaises(psycopg.errors.CheckViolation):
+            self.publish(queue.send)
+        self.assertEqual(self.db.execute("""
+            SELECT published_at, publish_attempts FROM proof_review_jobs
+        """).fetchone(), (None, 1))
+
+        self.db.execute("ALTER TABLE proof_review_jobs DROP CONSTRAINT fail_confirmation")
+        self.db.execute("UPDATE proof_review_jobs SET next_publish_at=clock_timestamp()")
+        self.assertEqual(self.publish(queue.send), JOB_ID)
+        self.assertEqual([json.loads(body) for body in queue.messages], [{"job_id": str(JOB_ID)}] * 2)
+        self.assertIsNone(self.publish(self.fail))
+
+    def test_concurrent_confirmation_is_successful(self):
+        def send(body):
+            self.assertTrue(mark_published(self.db, JOB_ID))
+            return {"MessageId": "late-receipt"}
+
+        self.assertEqual(self.publish(send), JOB_ID)
+
+    def test_job_removed_during_send_is_not_reported_as_confirmed(self):
+        def send(body):
+            self.db.execute("DELETE FROM proof_review_jobs WHERE id=%s", (JOB_ID,))
+            return {"MessageId": "late-receipt"}
+
+        with self.assertRaises(RuntimeError):
+            self.publish(send)

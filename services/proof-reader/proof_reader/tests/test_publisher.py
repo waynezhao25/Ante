@@ -48,6 +48,13 @@ class PublisherTests(unittest.TestCase):
             send_job(JOB_ID, queue.send),
             "fake-1"
         )
+
     def test_missing_confirmation(self):
         with self.assertRaises(RuntimeError):
             send_job(JOB_ID, lambda body: {})
+
+    def test_invalid_receipts_do_not_count_as_confirmation(self):
+        for response in (None, {"MessageId": "  "}, {"MessageId": 123}):
+            with self.subTest(response=response):
+                with self.assertRaises(RuntimeError):
+                    send_job(JOB_ID, lambda body: response)

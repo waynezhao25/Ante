@@ -9,6 +9,10 @@ from psycopg.pq import TransactionStatus
 _RETRY_SECONDS = (30, 60, 120, 240, 300)
 
 
+def trial_enabled(enabled: bool, synthetic_pact_ids: Sequence[int]) -> bool:
+    return enabled is True and bool(synthetic_pact_ids) and os.getenv("ANTE_PROOF_AI_ENABLED") != "1"
+
+
 def reserve_next(
     conn: psycopg.Connection,
     *,
@@ -20,7 +24,7 @@ def reserve_next(
     The caller supplies an idle connection and a server-controlled trial list.
     Release the connection before contacting the queue.
     """
-    if enabled is not True or not synthetic_pact_ids or os.getenv("ANTE_PROOF_AI_ENABLED") == "1":
+    if not trial_enabled(enabled, synthetic_pact_ids):
         return None
     if conn.info.transaction_status != TransactionStatus.IDLE:
         raise RuntimeError("reserve_next must own its transaction")
@@ -97,6 +101,15 @@ def mark_published(conn: psycopg.Connection, job_id: UUID) -> bool:
         """, (job_id,))
 
         return cur.rowcount == 1
+
+
+def is_published(conn: psycopg.Connection, job_id: UUID) -> bool:
+    """Distinguish an already confirmed job from a job removed during delivery."""
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("""
+            SELECT 1 FROM proof_review_jobs WHERE id = %s AND published_at IS NOT NULL
+        """, (job_id,))
+        return cur.fetchone() is not None
 
 
 def test_connection():

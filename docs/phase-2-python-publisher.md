@@ -1,6 +1,6 @@
 # Phase 2 · Build the Python SQS publisher
 
-[Infrastructure roadmap](superpowers/plans/2026-12-13-proof-reader-infrastructure.md) · [Database and message contract](proof-review-contract.md) · Local reservations implemented, December 15, 2026
+[Infrastructure roadmap](superpowers/plans/2026-12-13-proof-reader-infrastructure.md) · [Database and message contract](proof-review-contract.md) · Single-job publishing tested locally, December 15, 2026
 
 **Save a synthetic proof once and recover from an SQS outage without asking the author to resubmit.** At the end, PostgreSQL should hold one proof, one job with a recorded SQS confirmation, and zero AI attempts. A friend can review the proof throughout.
 
@@ -68,12 +68,18 @@ cd services/proof-reader
 
 ## 4. Send, confirm and recover
 
-Write `publish_one()` in `publisher.py`. Give it a database interface and a sender function. This allows the exact same delivery logic to run with the fake or with AWS.
+[`publish_one()`](../services/proof-reader/proof_reader/publisher.py) handles one job per call. Pass a connection factory as `connect` and a queue sender as `send`. For example, the [integration tests](../services/proof-reader/proof_reader/tests/test_database.py) use a disposable database schema and an in-memory sender.
 
-1. Call `reserve_next()`. Return early if it returns `None`.
-2. Release the database transaction and connection. Send the encoded ID.
-3. On a valid SQS acknowledgement, call `mark_published(job_id)`. Set only `published_at` where it is still null. The worker may already have started.
-4. On timeout, missing acknowledgement or a failed confirmation write, report the error and leave delivery unconfirmed. Reuse the same job ID when due. Pause and alert on configuration or permission errors.
+```python
+job_id = publish_one(self.connect, queue.send, enabled=True, synthetic_pact_ids=[1])
+```
+
+1. Return `None` without opening a database connection if the trial is disabled, the pact list is empty or the inline AI check is on.
+2. In the first `with connect()` block, reserve one eligible job. Exit the block to release the connection. If nothing is due, return `None`.
+3. Send only the job UUID. Require a nonblank string `MessageId` before recording delivery.
+4. In a second `with connect()` block, call `mark_published()`. If no row changed, verify that a competing confirmation already succeeded. A missing job raises an error. Return the job UUID once confirmed.
+
+Send and database errors propagate to the caller. There is no immediate retry loop. An eligible unconfirmed job can be reserved again after `next_publish_at`. The future batch runner should stop on failure and alert on configuration or permission errors.
 
 | What happened | What should survive |
 |---|---|
@@ -89,9 +95,9 @@ Write `publish_one()` in `publisher.py`. Give it a database interface and a send
 - [ ] Add `proof_reader/__main__.py`. Start with a manual `--once` mode that calls `publish_due(limit=10)`. Stop on an empty set, a send failure or ten reservations. Report counts, elapsed time and error categories without logging message contents. Keep the publisher disabled by default.
 - [ ] Exercise 10 and 50 synthetic jobs. With a healthy fake sender, expect one and five full sweeps respectively, one distinct job ID per proof, no AI runs and unchanged check-in times. Add disabled, wrong pact, already published, expired, peer-reviewed and forced-crash cases. Advance the due time in fixtures instead of sleeping.
 - [ ] Add `proof_reader/sqs.py` and Boto3. Reuse one SQS client. Submit `QueueUrl` and `MessageBody` through [send_message](https://docs.aws.amazon.com/boto3/latest/reference/services/sqs/client/send_message.html). Check `MessageId`. Bound [timeouts and SDK retries](https://docs.aws.amazon.com/botocore/latest/reference/config.html) so a normal send finishes before the reservation is due again. Use [Stubber](https://docs.aws.amazon.com/botocore/latest/reference/stubber.html) to verify arguments and failure handling offline.
-- [ ] Prove the language boundary. In an isolated test schema, save through the existing TypeScript helper with explicit synthetic enrollment. Let Python publish that exact row to the fake sender. Check its UUID and read the proof back through Ante.
+- [x] Verified locally on December 15, 2026. Two calls to `finishProofUpload()` per synthetic submission produced one photo job and one video job. Python confirmed both IDs with the fake sender. Ante could still read both media links.
 
-**Local exit test** — save one synthetic proof, force a timeout, restart the publisher, advance the retry clock, then send successfully. Expect two publish reservations, one confirmed job, zero analysis runs and the original submission time.
+**Local restart test passed.** One Python process timed out sending a synthetic job. After advancing the retry time, a new process confirmed the same job ID. PostgreSQL showed two reservations, one confirmed job, zero analysis runs and an unchanged proof.
 
 ## 6. Rehearse on protected Preview later
 

@@ -1,6 +1,6 @@
 # Ante AI proof reader infrastructure
 
-Updated December 14, 2026 · Phase 1 implemented locally · [Phase 2 build guide](../../phase-2-python-publisher.md)
+Updated December 15, 2026 · Phase 1 implemented locally · [Phase 2 build guide](../../phase-2-python-publisher.md)
 
 **Architecture.** Next.js on Vercel commits the proof and eligible job to PostgreSQL. A Python publisher on Linux in Amazon EC2 handles all SQS sends. A separate Python worker will consume messages and coordinate reviews. The instance size, runtime schedule, model and inference provider remain open.
 
@@ -62,11 +62,13 @@ The Python worker is the orchestrator. It follows a fixed sequence. The model on
 4. **Process and commit.** Release the database connection while FFmpeg prepares the images and the model evaluates them. For slow work, renew the claim and [SQS visibility timeout](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html). Recheck the claim, eligibility and review state under lock before committing a hidden result or recording a skip. Only then delete the message. If deletion fails, the next worker can see that the job is finished.
 5. **Recover from failures.** On a transient failure, allow redelivery with backoff. A crash leaves the message available after the timeout and the job reclaimable after the lease expires. Cap attempts per job and isolate repeated delivery failures in a [dead-letter queue](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html). Alert on unsent jobs, queue age and dead letters. Investigate before replaying. Peer review stays available throughout.
 
-## Proposed EC2 trial
+## EC2 trial and capacity decision
 
-Start the publisher on one Ubuntu instance in Ohio. Test a manual sweep before scheduling it. The future worker runs as a separate process and packages FFmpeg with Python. Neither needs a public endpoint. The publisher needs no media access. [EC2 processes share an instance role](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2.html), so plan separate credential boundaries before introducing a worker with S3 access.
+Start with **one Ubuntu EC2 instance in Ohio running one Python publisher**. Test a manual sweep before scheduling it. The future worker runs as a separate process and packages FFmpeg with Python. Neither needs a public endpoint. The publisher needs no media access. [EC2 processes share an instance role](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2.html), so plan separate credential boundaries before introducing a worker with S3 access.
 
-For the first hosted test, run only during a scheduled session with synthetic proofs. Measure peak memory, CPU use, queue wait and time to clear the 10- and 50-person batches. Restart the worker during a job to verify recovery. Include disk, networking and compute in the monthly estimate against the $10 AWS budget target before choosing an always-on schedule.
+For the first hosted test, run only during a scheduled session with synthetic proofs. Include disk, networking and compute in the monthly estimate against the $10 AWS budget target before choosing an always-on schedule.
+
+**Revisit instance count after the AI worker is built.** Test the publisher and worker together on the same instance with 10 and 50 simultaneous synthetic submissions. Measure time from save to SQS confirmation, queue wait, review duration, CPU use and peak memory. Restart the worker during a job to verify recovery. Use those results to identify the source of any delays before deciding whether to add another instance.
 
 ## Implementation order
 

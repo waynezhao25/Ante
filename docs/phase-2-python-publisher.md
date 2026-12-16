@@ -1,6 +1,6 @@
 # Phase 2 · Build the Python SQS publisher
 
-[Infrastructure roadmap](superpowers/plans/2026-12-13-proof-reader-infrastructure.md) · [Database and message contract](proof-review-contract.md) · Single-job publishing tested locally, December 15, 2026
+[Infrastructure roadmap](superpowers/plans/2026-12-13-proof-reader-infrastructure.md) · [Database and message contract](proof-review-contract.md) · Batch publishing tested locally, December 15, 2026
 
 **Save a synthetic proof once and recover from an SQS outage without asking the author to resubmit.** At the end, PostgreSQL should hold one proof, one job with a recorded SQS confirmation, and zero AI attempts. A friend can review the proof throughout.
 
@@ -79,7 +79,7 @@ job_id = publish_one(self.connect, queue.send, enabled=True, synthetic_pact_ids=
 3. Send only the job UUID. Require a nonblank string `MessageId` before recording delivery.
 4. In a second `with connect()` block, call `mark_published()`. If no row changed, verify that a competing confirmation already succeeded. A missing job raises an error. Return the job UUID once confirmed.
 
-Send and database errors propagate to the caller. There is no immediate retry loop. An eligible unconfirmed job can be reserved again after `next_publish_at`. The future batch runner should stop on failure and alert on configuration or permission errors.
+Send and database errors propagate to the caller. There is no immediate retry loop. An eligible unconfirmed job can be reserved again after `next_publish_at`. The batch stops on failure. The command that runs it should surface configuration and permission errors.
 
 | What happened | What should survive |
 |---|---|
@@ -92,8 +92,17 @@ Send and database errors propagate to the caller. There is no immediate retry lo
 
 ## 5. Run a bounded sweep and test the real interface
 
-- [ ] Add `proof_reader/__main__.py`. Start with a manual `--once` mode that calls `publish_due(limit=10)`. Stop on an empty set, a send failure or ten reservations. Report counts, elapsed time and error categories without logging message contents. Keep the publisher disabled by default.
-- [ ] Exercise 10 and 50 synthetic jobs. With a healthy fake sender, expect one and five full sweeps respectively, one distinct job ID per proof, no AI runs and unchanged check-in times. Add disabled, wrong pact, already published, expired, peer-reviewed and forced-crash cases. Advance the due time in fixtures instead of sleeping.
+[`publish_due()`](../services/proof-reader/proof_reader/publisher.py) calls `publish_one()` sequentially. It returns the number of confirmed jobs and stops as soon as no eligible job is due. The default limit is 10. A custom limit must be a positive integer. The trial stays disabled by default.
+
+```python
+confirmed = publish_due(self.connect, queue.send, enabled=True, synthetic_pact_ids=[1])
+```
+
+On the first error, the function logs the confirmed count, elapsed milliseconds and exception type, then raises the original exception. Earlier confirmations remain committed. The failed job follows its retry schedule and later jobs stay available. Successful runs log counts and timing at INFO level. Batch summaries omit message bodies, job IDs and exception text.
+
+- [x] [Batch tests](../services/proof-reader/proof_reader/tests/test_database.py) confirmed 10 jobs in one call and 50 in five calls with an in-memory sender. Each ID appeared once. Check-in times stayed unchanged and no AI runs started.
+- [x] A separate local restart check interrupted the second of three sends. A new process published the untouched job, then another recovered the interrupted ID when due.
+- [ ] Wire `proof_reader/__main__.py` to run one manual batch with `--once`. Keep it disabled by default and report failures without printing private details.
 - [ ] Add `proof_reader/sqs.py` and Boto3. Reuse one SQS client. Submit `QueueUrl` and `MessageBody` through [send_message](https://docs.aws.amazon.com/boto3/latest/reference/services/sqs/client/send_message.html). Check `MessageId`. Bound [timeouts and SDK retries](https://docs.aws.amazon.com/botocore/latest/reference/config.html) so a normal send finishes before the reservation is due again. Use [Stubber](https://docs.aws.amazon.com/botocore/latest/reference/stubber.html) to verify arguments and failure handling offline.
 - [x] Verified locally on December 15, 2026. Two calls to `finishProofUpload()` per synthetic submission produced one photo job and one video job. Python confirmed both IDs with the fake sender. Ante could still read both media links.
 

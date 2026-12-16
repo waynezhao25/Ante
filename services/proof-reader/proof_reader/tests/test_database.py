@@ -12,7 +12,7 @@ import psycopg
 from psycopg import sql
 
 from proof_reader.database import mark_published, reserve_next
-from proof_reader.publisher import publish_one, send_job
+from proof_reader.publisher import publish_due, publish_one, send_job
 from proof_reader.tests.test_publisher import FakeSender
 
 
@@ -432,3 +432,120 @@ class PublishOneTests(DatabaseTestCase):
 
         with self.assertRaises(RuntimeError):
             self.publish(send)
+
+
+class PublishDueTests(DatabaseTestCase):
+    def sweep(self, send, **options):
+        return publish_due(self.connect, send, enabled=True, synthetic_pact_ids=[1], **options)
+
+    def test_fifty_jobs_take_five_default_batches_without_duplicates(self):
+        expected = [JOB_ID] + self.add_jobs(49)
+        timestamps = "SELECT id, submitted_at FROM proofs ORDER BY id"
+        original = self.db.execute(timestamps).fetchall()
+        queue = FakeSender()
+        for batch in range(1, 6):
+            self.assertEqual(self.sweep(queue.send), 10)
+            self.assertEqual(len(queue.messages), batch * 10)
+        self.assertEqual(self.sweep(self.fail), 0)
+        self.assertCountEqual([UUID(json.loads(body)["job_id"]) for body in queue.messages], expected)
+        self.assertEqual(self.db.execute("""
+            SELECT count(*) FROM proof_review_jobs
+            WHERE published_at IS NOT NULL AND publish_attempts=1 AND attempt_count=0
+        """).fetchone(), (50,))
+        self.assertEqual(self.db.execute(timestamps).fetchall(), original)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM proof_analysis_runs").fetchone(), (0,))
+
+    def test_custom_limit_leaves_extra_job_unreserved_then_stops_early(self):
+        self.add_jobs(2)
+        queue = FakeSender()
+        self.assertEqual(self.sweep(queue.send, limit=2), 2)
+        self.assertEqual(self.db.execute("""
+            SELECT count(*) FROM proof_review_jobs WHERE publish_attempts=0
+        """).fetchone(), (1,))
+        self.assertEqual(self.sweep(queue.send, limit=2), 1)
+        self.assertEqual(len(queue.messages), 3)
+
+    def test_disabled_empty_and_unenrolled_trials_do_no_work(self):
+        self.assertEqual(publish_due(self.fail, self.fail, synthetic_pact_ids=[1]), 0)
+        self.assertEqual(publish_due(self.fail, self.fail, enabled=True), 0)
+        self.assertEqual(publish_due(self.connect, self.fail, enabled=True, synthetic_pact_ids=[2]), 0)
+        self.assertEqual(reserve(self.db), JOB_ID)
+
+    def test_invalid_limits_fail_before_reservation(self):
+        for limit in (0, -1, True, 1.5):
+            with self.subTest(limit=limit), self.assertRaises(ValueError):
+                self.sweep(self.fail, limit=limit)
+        self.assertEqual(reserve(self.db), JOB_ID)
+
+    def test_skips_expired_reviewed_and_confirmed_jobs(self):
+        self.add_jobs(3)
+        self.db.execute("""
+            UPDATE proofs SET review_deadline=0 WHERE id=101;
+            INSERT INTO reviews VALUES (1, 20, 'approved', '', 1);
+            UPDATE proof_review_jobs SET published_at=clock_timestamp() WHERE proof_id=2;
+        """)
+        queue = FakeSender()
+        self.assertEqual(self.sweep(queue.send), 1)
+        self.assertEqual(self.db.execute("""
+            SELECT proof_id FROM proof_review_jobs WHERE publish_attempts>0
+        """).fetchall(), [(3,)])
+
+    def test_mid_batch_timeout_stops_and_retries_only_after_due(self):
+        self.add_jobs(2)
+        queue = FakeSender()
+        failed = []
+
+        def send(body):
+            if queue.messages:
+                failed.append(body)
+                raise TimeoutError("Private payload " + body)
+            return queue.send(body)
+
+        with self.assertLogs("proof_reader.publisher", level="ERROR") as log:
+            with self.assertRaises(TimeoutError):
+                self.sweep(send)
+        self.assertEqual(len(failed), 1)
+        self.assertIn("confirmed=1", log.output[0])
+        self.assertIn("elapsed_ms=", log.output[0])
+        self.assertIn("TimeoutError", log.output[0])
+        self.assertNotIn("Private payload", log.output[0])
+        self.assertNotIn(failed[0], log.output[0])
+        self.assertCountEqual(self.db.execute("""
+            SELECT published_at IS NOT NULL, publish_attempts FROM proof_review_jobs
+        """).fetchall(), [(True, 1), (False, 1), (False, 0)])
+
+        # The untouched job can publish immediately. The failed job must wait.
+        self.assertEqual(self.sweep(queue.send), 1)
+        self.assertNotIn(failed[0], queue.messages)
+        self.db.execute("""
+            UPDATE proof_review_jobs SET next_publish_at=clock_timestamp() WHERE published_at IS NULL
+        """)
+        self.assertEqual(self.sweep(queue.send), 1)
+        self.assertEqual(queue.messages[-1], failed[0])
+        self.assertEqual(len(set(queue.messages)), 3)
+
+    def test_ten_jobs_report_only_aggregate_results(self):
+        self.add_jobs(9)
+        queue = FakeSender()
+        with self.assertLogs("proof_reader.publisher", level="INFO") as log:
+            self.assertEqual(self.sweep(queue.send), 10)
+        self.assertEqual(len(log.output), 1)
+        self.assertIn("confirmed=10", log.output[0])
+        self.assertIn("elapsed_ms=", log.output[0])
+        self.assertNotIn(str(JOB_ID), log.output[0])
+        self.assertEqual(self.sweep(self.fail), 0)
+
+    def test_failed_database_confirmation_stops_before_next_job(self):
+        self.add_jobs(1)
+        self.db.execute("""
+            ALTER TABLE proof_review_jobs ADD CONSTRAINT reject_receipt CHECK (published_at IS NULL)
+        """)
+        queue = FakeSender()
+        with self.assertLogs("proof_reader.publisher", level="ERROR") as log:
+            with self.assertRaises(psycopg.errors.CheckViolation):
+                self.sweep(queue.send)
+        self.assertIn("confirmed=0", log.output[0])
+        self.assertEqual(len(queue.messages), 1)
+        self.assertCountEqual(self.db.execute("""
+            SELECT published_at, publish_attempts FROM proof_review_jobs
+        """).fetchall(), [(None, 1), (None, 0)])

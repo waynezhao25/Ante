@@ -1,9 +1,12 @@
 import json
+import logging
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
+from time import monotonic
 from uuid import UUID
 
 
+logger = logging.getLogger(__name__)
 Sender = Callable[[str], Mapping[str, object] | None]
 
 
@@ -48,3 +51,37 @@ def publish_one(
         if not mark_published(conn, job_id) and not is_published(conn, job_id):
             raise RuntimeError("Could not confirm publication for a missing job")
     return job_id
+
+
+def publish_due(
+    connect: Callable[[], AbstractContextManager],
+    send: Sender,
+    *,
+    limit: int = 10,
+    enabled: bool = False,
+    synthetic_pact_ids: Sequence[int] = (),
+) -> int:
+    """Publish up to limit jobs and return the confirmed count. Stop on the first error."""
+    if type(limit) is not int or limit < 1:
+        raise ValueError("limit must be a positive integer")
+
+    started = monotonic()
+    confirmed = 0
+    try:
+        for _ in range(limit):
+            job_id = publish_one(
+                connect, send, enabled=enabled, synthetic_pact_ids=synthetic_pact_ids
+            )
+            if job_id is None:
+                break
+            confirmed += 1
+    except Exception as error:
+        # Report partial progress without logging the message or exception text.
+        logger.error(
+            "publish_due confirmed=%d elapsed_ms=%.1f error=%s",
+            confirmed, (monotonic() - started) * 1000, type(error).__name__,
+        )
+        raise
+
+    logger.info("publish_due confirmed=%d elapsed_ms=%.1f", confirmed, (monotonic() - started) * 1000)
+    return confirmed

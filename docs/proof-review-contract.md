@@ -1,6 +1,6 @@
 # Ante proof review database and SQS contract
 
-Draft v1 · December 14, 2026 · [Infrastructure plan](superpowers/plans/2026-12-13-proof-reader-infrastructure.md) · [Phase 2 Python publisher guide](phase-2-python-publisher.md)
+Draft v1 · December 15, 2026 · [Infrastructure plan](superpowers/plans/2026-12-13-proof-reader-infrastructure.md) · [Phase 2 Python publisher guide](phase-2-python-publisher.md)
 
 **Saving proof and earning credit are separate events.** A member can save a capture and receive peer review while the Python service on EC2 works in the background. PostgreSQL records which work remains, SQS carries the job ID and S3 holds the private capture. Friends can review immediately.
 
@@ -65,7 +65,7 @@ The diagram shows selected fields. Every new proof points to one media row throu
 
 ## Queue message
 
-Proposed Preview queue · `ante-preview-proof-review-v1` · [SQS Standard](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues.html)
+Preview queue in `us-east-2` · `ante-preview-proof-review-v1` · [SQS Standard](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues.html)
 
 ```json
 {
@@ -233,7 +233,7 @@ Use narrow database operations for claim, renewal and completion. A claim return
 | Worker crashes | After lease expiry another worker can close the abandoned run and retry within the attempt limit. | Let the message become visible again. |
 | Malformed message or database unreachable | No inference. Never interpret database failure as a deleted job. | Leave unacknowledged for bounded redelivery and isolation. |
 
-**Proposed trial limits.** Allow three worker attempts per job. After a third failure, commit `failed` with `attempt_limit`. Separately, propose five receives per SQS message before moving it to [the dead-letter queue](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html) `ante-preview-proof-review-v1-dlq`. Receives and attempts count different events. Alert on dead letters, overdue ready jobs and expired leases. Reconcile with PostgreSQL before replaying. Never reopen a completed job or bypass the review deadline.
+**Trial limits.** Allow three worker attempts per job. After a third failure, commit `failed` with `attempt_limit`. The Preview queue uses `maxReceiveCount=5` for redirection to [the dead-letter queue](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html) `ante-preview-proof-review-v1-dlq`. Receives and attempts count different events. Alert on dead letters, overdue ready jobs and expired leases. Reconcile with PostgreSQL before replaying. Never reopen a completed job or bypass the review deadline.
 
 ## Checks before implementation is considered ready
 

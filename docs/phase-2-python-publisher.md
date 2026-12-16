@@ -1,6 +1,6 @@
 # Phase 2 · Build the Python SQS publisher
 
-[Infrastructure roadmap](superpowers/plans/2026-12-13-proof-reader-infrastructure.md) · [Database and message contract](proof-review-contract.md) · Boto3 sender tested offline, December 15, 2026
+[Infrastructure roadmap](superpowers/plans/2026-12-13-proof-reader-infrastructure.md) · [Database and message contract](proof-review-contract.md) · Preview queues verified, December 15, 2026
 
 **Save a synthetic proof once and recover from an SQS outage without asking the author to resubmit.** At the end, PostgreSQL should hold one proof, one job with a recorded SQS confirmation, and zero AI attempts. A friend can review the proof throughout.
 
@@ -144,9 +144,12 @@ cd services/proof-reader
 .venv/bin/python -m unittest proof_reader.tests.test_sqs -v
 ```
 
-## 6. Rehearse on protected Preview later
+## 6. Rehearse on protected Preview
 
-- [ ] Verify migration 008 on the intended database. Use dedicated private, encrypted Standard queues in Ohio, `ante-preview-proof-review-v1` and its `-dlq`. A dead-letter queue catches repeated consumer failures. Monitor overdue database rows separately because a failed send may never reach SQS.
+- [x] Created and verified both Standard queues in Ohio (`us-east-2`) on December 15, 2026. Both use SQS-managed encryption and require HTTPS. Neither queue policy grants public access.
+- [x] Verified that `ante-preview-proof-review-v1` retains messages for four days and uses `maxReceiveCount=5`. Its [dead-letter queue](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html) `ante-preview-proof-review-v1-dlq` accepts redrive only from that source. It retains messages for up to 14 days from the original enqueue time.
+- [ ] Verify migration 008 on the persistent Preview database before sending. Queue setup verified configuration only. No live delivery or redrive was tested.
+- [ ] Monitor overdue database rows separately because a failed send may never reach SQS. Before starting the worker, check the current 30-second visibility timeout and 20-second long poll against its lease and processing time.
 - [ ] Use a narrowly scoped database role and temporary AWS credentials. For an SQS-managed encryption key, grant [sqs:SendMessage](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-api-permissions-reference.html) on the Preview queue. The publisher has no need to read S3, receive messages or call a model. [Processes sharing an EC2 instance role share its permissions](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2.html). Plan separate credential boundaries before adding a worker with media access.
 - [ ] Prepare a dedicated synthetic pact and save an eligible `synthetic-v1` job in the persistent Preview database. The worker must be able to look up the same UUID later. The local test fixture is deleted on exit.
 - [ ] Use [Boto3 credentials](https://docs.aws.amazon.com/boto3/latest/guide/credentials.html) from an authenticated AWS profile locally or a publisher role on EC2. The service installs `boto3[crt]` for profiles created by `aws login`. Set `AWS_PROFILE` if using a named profile.

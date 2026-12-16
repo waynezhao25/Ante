@@ -52,7 +52,7 @@ From `services/proof-reader/`, run `python3 -m unittest proof_reader.tests.test_
 
 The trial defaults to disabled. Pass `enabled=True` and `synthetic_pact_ids` from trusted server configuration. The inline AI switch `ANTE_PROOF_AI_ENABLED=1` disables reservations. The function does not send messages or start AI runs.
 
-[Database tests](../services/proof-reader/proof_reader/tests/test_database.py) create a unique schema per test in local `ante_test`, apply the migrations and load a [synthetic fixture](../services/proof-reader/proof_reader/tests/synthetic-proof.sql). Each schema is dropped after its test. With `TEST_DATABASE_URL` exported for `127.0.0.1:55432/ante_test`, run the following from the repo root. Without the variable, only the offline sender tests run.
+[Database tests](../services/proof-reader/proof_reader/tests/test_database.py) create a unique schema per test in local `ante_test`, apply the migrations and load a [synthetic fixture](../services/proof-reader/proof_reader/tests/synthetic-proof.sql). Each schema is dropped after its test. With `TEST_DATABASE_URL` exported for `127.0.0.1:55432/ante_test`, run the following from the repo root. Without the variable, the database-backed tests are skipped.
 
 ```sh
 cd services/proof-reader
@@ -102,9 +102,25 @@ On the first error, the function logs the confirmed count, elapsed milliseconds 
 
 - [x] [Batch tests](../services/proof-reader/proof_reader/tests/test_database.py) confirmed 10 jobs in one call and 50 in five calls with an in-memory sender. Each ID appeared once. Check-in times stayed unchanged and no AI runs started.
 - [x] A separate local restart check interrupted the second of three sends. A new process published the untouched job, then another recovered the interrupted ID when due.
-- [ ] Wire `proof_reader/__main__.py` to run one manual batch with `--once`. Keep it disabled by default and report failures without printing private details.
+- [x] [The command-line entry point](../services/proof-reader/proof_reader/__main__.py) runs one local batch with `--once`. Without that flag it prints help and exits.
 - [ ] Add `proof_reader/sqs.py` and Boto3. Reuse one SQS client. Submit `QueueUrl` and `MessageBody` through [send_message](https://docs.aws.amazon.com/boto3/latest/reference/services/sqs/client/send_message.html). Check `MessageId`. Bound [timeouts and SDK retries](https://docs.aws.amazon.com/botocore/latest/reference/config.html) so a normal send finishes before the reservation is due again. Use [Stubber](https://docs.aws.amazon.com/botocore/latest/reference/stubber.html) to verify arguments and failure handling offline.
 - [x] Verified locally on December 15, 2026. Two calls to `finishProofUpload()` per synthetic submission produced one photo job and one video job. Python confirmed both IDs with the fake sender. Ante could still read both media links.
+
+### Run one local batch
+
+From the repo root, load the existing test database URL and use the service’s Python environment. The local PostgreSQL server must be running.
+
+```sh
+export TEST_DATABASE_URL="$(node --env-file=.env.local -p 'process.env.TEST_DATABASE_URL || ""')"
+cd services/proof-reader
+.venv/bin/python -m proof_reader --once
+```
+
+Python runs `proof_reader/__main__.py` when you use `-m proof_reader`. Its argument parser sets `args.once` to true when you include the flag. Run `.venv/bin/python -m proof_reader --help` for usage.
+
+Each invocation creates a fresh schema in local `ante_test`, loads one synthetic job, calls `publish_due()` once with a limit of 10 and an in-memory sender, then removes the schema. Expect `local-simulation publish_due confirmed=1` and a timing measurement. Repeating the command creates a new example. This mode never sends to AWS or confirms existing jobs.
+
+The command exits with status 0 on success, 2 for invalid arguments or configuration, and 1 for a runtime failure. It refuses to run the trial when `ANTE_PROOF_AI_ENABLED=1`.
 
 **Local restart test passed.** One Python process timed out sending a synthetic job. After advancing the retry time, a new process confirmed the same job ID. PostgreSQL showed two reservations, one confirmed job, zero analysis runs and an unchanged proof.
 

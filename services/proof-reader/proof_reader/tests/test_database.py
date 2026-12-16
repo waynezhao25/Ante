@@ -2,22 +2,17 @@ import json
 import os
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from threading import Barrier
 from unittest.mock import patch
-from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import psycopg
-from psycopg import sql
 
 from proof_reader.database import mark_published, reserve_next
+from proof_reader.local_trial import FakeSender, synthetic_database
 from proof_reader.publisher import publish_due, publish_one, send_job
-from proof_reader.tests.test_publisher import FakeSender
 
 
-HERE = Path(__file__).resolve().parent
-MIGRATIONS = HERE.parents[3] / "app" / "database" / "migrations"
 JOB_ID = UUID("bcea1b70-6265-4d35-a81c-4c2a5a5ca3cd")
 
 
@@ -28,30 +23,9 @@ def reserve(conn):
 @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "Set TEST_DATABASE_URL to local ante_test")
 class DatabaseTestCase(unittest.TestCase):
     def setUp(self):
-        self.url = os.environ["TEST_DATABASE_URL"]
-        target = urlsplit(self.url)
-        if (target.scheme not in {"postgresql", "postgres"}
-                or target.hostname != "127.0.0.1" or target.port != 55432
-                or target.path != "/ante_test" or target.query or target.fragment):
-            self.fail("Use local ante_test at 127.0.0.1:55432")
-
         self.enterContext(patch.dict(os.environ, ANTE_PROOF_AI_ENABLED="0"))
-        self.schema = "ante_fixture_" + uuid4().hex
-        name = sql.Identifier(self.schema)
+        self.connect = self.enterContext(synthetic_database())
         self.db = self.enterContext(self.connect())
-        self.assertEqual(self.db.execute("SELECT current_database()").fetchone(), ("ante_test",))
-        self.db.execute(sql.SQL("CREATE SCHEMA {}").format(name))
-        self.addCleanup(self.db.execute, sql.SQL("DROP SCHEMA {} CASCADE").format(name))
-        with self.db.transaction():
-            for migration in sorted(MIGRATIONS.glob("[0-9][0-9][0-9]-*.sql")):
-                self.db.execute(migration.read_text())
-            self.db.execute((HERE / "synthetic-proof.sql").read_text())
-
-    def connect(self):
-        return psycopg.connect(
-            self.url, autocommit=True, connect_timeout=4,
-            options=f"-c search_path={self.schema} -c lock_timeout=1500 -c statement_timeout=5000",
-        )
 
     def add_jobs(self, count):
         # Fresh submission IDs and object references, with the same schedule as proof 101.

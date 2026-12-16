@@ -84,6 +84,21 @@ def reserve_next(
             return job_id
 
 
+def mark_published(conn: psycopg.Connection, job_id: UUID) -> bool:
+    if conn.info.transaction_status != TransactionStatus.IDLE:
+        raise RuntimeError("mark_published must own its transaction")
+
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("""
+            UPDATE proof_review_jobs
+            SET published_at = clock_timestamp()
+            WHERE id = %s
+              AND published_at IS NULL
+        """, (job_id,))
+
+        return cur.rowcount == 1
+
+
 def test_connection():
     conn_string = os.environ["TEST_DATABASE_URL"]
 

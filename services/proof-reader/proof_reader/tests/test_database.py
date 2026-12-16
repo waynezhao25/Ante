@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 import psycopg
 from psycopg import sql
 
-from proof_reader.database import reserve_next
+from proof_reader.database import mark_published, reserve_next
 from proof_reader.publisher import send_job
 
 
@@ -257,3 +257,63 @@ class ReservationTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 reserve(self.db)
         self.assertEqual(reserve(self.db), JOB_ID)
+
+    def test_mark_published_commits_only_the_reserved_job(self):
+        self.assertEqual(reserve(self.db), JOB_ID)
+        other, = self.add_jobs(1)
+        self.assertIs(mark_published(self.db, JOB_ID), True)
+
+        with self.connect() as observer:
+            rows = observer.execute("""
+                SELECT id, published_at IS NOT NULL, publish_attempts, attempt_count
+                FROM proof_review_jobs
+            """).fetchall()
+            self.assertCountEqual(rows, [(JOB_ID, True, 1, 0), (other, False, 0, 0)])
+
+    def test_mark_published_twice_preserves_first_timestamp(self):
+        self.assertEqual(reserve(self.db), JOB_ID)
+        self.assertIs(mark_published(self.db, JOB_ID), True)
+        query = "SELECT published_at FROM proof_review_jobs WHERE id=%s"
+        first, = self.db.execute(query, (JOB_ID,)).fetchone()
+        self.assertIsNotNone(first)
+
+        self.assertIs(mark_published(self.db, JOB_ID), False)
+        self.assertEqual(self.db.execute(query, (JOB_ID,)).fetchone(), (first,))
+
+    def test_mark_published_unknown_id_leaves_existing_job_untouched(self):
+        self.assertEqual(reserve(self.db), JOB_ID)
+        before = self.db.execute("SELECT * FROM proof_review_jobs").fetchall()
+        self.assertIs(mark_published(self.db, uuid4()), False)
+        self.assertEqual(self.db.execute("SELECT * FROM proof_review_jobs").fetchall(), before)
+
+    def test_mark_published_preserves_running_worker_and_lease(self):
+        self.assertEqual(reserve(self.db), JOB_ID)
+        # The worker can claim a message before the publisher records its receipt.
+        with self.connect() as worker:
+            claim = worker.execute("""
+                UPDATE proof_review_jobs
+                SET state='running', attempt_count=1, lease_token=gen_random_uuid(),
+                    lease_until=clock_timestamp() + interval '5 minutes'
+                WHERE id=%s
+                RETURNING state, attempt_count, lease_token, lease_until
+            """, (JOB_ID,)).fetchone()
+
+            self.assertIs(mark_published(self.db, JOB_ID), True)
+            row = worker.execute("""
+                SELECT state, attempt_count, lease_token, lease_until, published_at IS NOT NULL
+                FROM proof_review_jobs WHERE id=%s
+            """, (JOB_ID,)).fetchone()
+            self.assertEqual(row, (*claim, True))
+
+    def test_mark_published_prevents_reservation_after_retry_is_due(self):
+        self.assertEqual(reserve(self.db), JOB_ID)
+        self.assertIs(mark_published(self.db, JOB_ID), True)
+        self.db.execute("""
+            UPDATE proof_review_jobs SET next_publish_at=clock_timestamp() - interval '1 minute'
+            WHERE id=%s
+        """, (JOB_ID,))
+
+        self.assertIsNone(reserve(self.db))
+        self.assertEqual(self.db.execute(
+            "SELECT publish_attempts FROM proof_review_jobs WHERE id=%s", (JOB_ID,)
+        ).fetchone(), (1,))

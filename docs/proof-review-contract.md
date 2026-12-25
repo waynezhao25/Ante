@@ -262,3 +262,4 @@ The [receiver](../services/proof-reader/proof_reader/receiver.py) takes an injec
 ### Media preparation
 
 1. The [loader](../services/proof-reader/proof_reader/media.py) checks enrollment, lease, deadline, current peer decisions, membership and the original media reference. It releases the database connection before reading a private object. It closes the stream and checks access again after the download. Signature and size checks cover photos through 5 MiB and videos through 12 MiB.
+2. The [extractor](../services/proof-reader/proof_reader/frames.py) accepts a photo or up to 30 seconds of saved video. It prepares up to six ordered JPEGs using actual presentation times. It strips metadata, drops audio and removes temporary files. Limits include four million pixels per input frame, 1,800 video frames, a 1,280-pixel output edge and a 12-second timeout per subprocess.

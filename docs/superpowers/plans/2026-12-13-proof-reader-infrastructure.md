@@ -1,8 +1,8 @@
 # Ante AI proof reader infrastructure
 
-Updated December 15, 2026 · Phase 1 implemented locally · [Phase 2 build guide](../../phase-2-python-publisher.md)
+Updated December 24, 2026 · Phase 3 verified locally · [Media rehearsal](../../proof-review-contract.md#rehearse-media-preparation) · [Phase 2 build guide](../../phase-2-python-publisher.md)
 
-**Architecture.** Next.js on Vercel commits the proof and eligible job to PostgreSQL. A Python publisher on Linux in Amazon EC2 handles all SQS sends. A separate Python worker will consume messages and coordinate reviews. The instance size, runtime schedule, model and inference provider remain open.
+**Architecture.** Next.js on Vercel commits the proof and eligible job to PostgreSQL. A manually invoked Python publisher sends job IDs to SQS. A separate Python worker handles synthetic deliveries locally. Hosting, event triggers, model and inference hardware remain open.
 
 **First goal.** A member can save a check-in and immediately hand it to a friend for review. The AI can independently assess the same evidence later. An outage, a retry or a late answer must leave the original submission time and the friend's decision intact.
 
@@ -19,19 +19,19 @@ flowchart TD
     A -->|Confirm after commit| B
     P -->|Visible proof| H[Friend reviews in Ante]
     H -->|Official decision| P
-    D[Python publisher on Amazon EC2] -->|Reserve and confirm| P
+    D[Python publisher] -->|Reserve and confirm| P
     P -->|Committed job IDs| D
     D -->|Job ID only| Q[Amazon SQS]
-    Q -->|Long polling| W[Python worker on Amazon EC2]
+    Q -.->|Live receiving pending| W[Python worker]
     Q -->|Repeated failures| F[Dead-letter queue]
     W -->|Claim and recheck job| P
-    S -->|Read private object| W
-    W -->|Pact rule and selected images| M[Chosen vision model]
+    S -.->|Worker tested with simulated storage| W
+    W -->|Pact rule and selected images| M[Simulated reviewer]
     M -->|Proposed finding and frame numbers| W
     W -->|Validate, check for newer decisions| R[(Private analysis results in Postgres)]
 ```
 
-The browser, app, S3, Postgres and peer path already exist. [Migration 008](../../../app/database/migrations/008-proof-review-jobs.sql) and the synthetic job insert exist locally. Publishing and analysis are planned. The hosted [finalization action](../../../app/pacts/actions.ts) checks the object before [accepting the submission](../../../app/database/proof-uploads.ts). The [current optional reader](../../../app/database/proof-media.ts) requires inline database bytes. It cannot read hosted S3 references. Keep the existing local AI switch off for shadow trials.
+The [Preview rehearsal](../../phase-2-python-publisher.md#6-rehearse-on-protected-preview) verified migration 008 and a synthetic send. The Python worker now processes generated captures locally. Its queue and object storage adapters have been tested offline. The hosted [finalization action](../../../app/pacts/actions.ts) checks the object before [accepting the submission](../../../app/database/proof-uploads.ts). Keep the [legacy inline reader](../../../app/database/proof-media.ts) disabled for shadow trials.
 
 ### What happens at 11:59 PM?
 
@@ -56,32 +56,30 @@ The Python worker is the orchestrator. It follows a fixed sequence. The model on
 
 ## How Python and SQS work together
 
-1. **Publish after the save.** Use the PostgreSQL job row as a [transactional outbox](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html). The Python publisher polls for committed jobs and retries due sends. It can run independently of Vercel. Mark a send only after SQS acknowledges it. The member can leave as soon as the save commits.
-2. **Send only the job ID.** A proposed message is `{"job_id":"<uuid>"}`. Keep photos, recordings, signed links, account details and notes out of messages and logs. The worker looks up the job in PostgreSQL and checks access before reading the verified S3 object.
-3. **Claim one job at a time initially.** Use [SQS Standard](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues.html) for independent checks. Messages may repeat or arrive out of order. The Python worker uses [long polling](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-short-and-long-polling.html) to wait for work. Claim the job in PostgreSQL with a fresh token and an expiry. Skip finished jobs and defer a duplicate while another claim is active.
+1. **Publish after the save.** Use the PostgreSQL job row as a [transactional outbox](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html). When invoked, the Python publisher checks for committed jobs and retries due sends. It can run independently of Vercel. Mark a send only after SQS acknowledges it. The member can leave as soon as the save commits.
+2. **Send only the job ID.** The message is `{"job_id":"<uuid>"}`. Keep photos, recordings, signed links, account details and notes out of messages and logs. The worker looks up the job in PostgreSQL and checks access before reading the verified S3 object.
+3. **Claim one job at a time initially.** [SQS Standard](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues.html) messages may repeat or arrive out of order. The [receiver](../../../services/proof-reader/proof_reader/receiver.py) requests one message per poll. The worker claims the job in PostgreSQL with a fresh token and an expiry, skips finished jobs and defers duplicates while another claim is active.
 4. **Process and commit.** Release the database connection while FFmpeg prepares the images and the model evaluates them. For slow work, renew the claim and [SQS visibility timeout](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html). Recheck the claim, eligibility and review state under lock before committing a hidden result or recording a skip. Only then delete the message. If deletion fails, the next worker can see that the job is finished.
 5. **Recover from failures.** On a transient failure, allow redelivery with backoff. A crash leaves the message available after the timeout and the job reclaimable after the lease expires. Cap attempts per job and isolate repeated delivery failures in a [dead-letter queue](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html). Alert on unsent jobs, queue age and dead letters. Investigate before replaying. Peer review stays available throughout.
 
-## EC2 trial and capacity decision
+## Hosting decision deferred
 
-Start with **one Ubuntu EC2 instance in Ohio running one Python publisher**. Test a manual sweep before scheduling it. The future worker runs as a separate process and packages FFmpeg with Python. Neither needs a public endpoint. The publisher needs no media access. [EC2 processes share an instance role](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2.html), so plan separate credential boundaries before introducing a worker with S3 access.
+Use local PostgreSQL and a simulated reader during development. The [manual Preview rehearsal](../../phase-2-python-publisher.md#6-rehearse-on-protected-preview) used the existing queues. Keep schedules disabled between trial windows. No always-on host or GPU is required for the current milestone.
 
-For the first hosted test, run only during a scheduled session with synthetic proofs. Include disk, networking and compute in the monthly estimate against the $10 AWS budget target before choosing an always-on schedule.
-
-**Revisit instance count after the AI worker is built.** Test the publisher and worker together on the same instance with 10 and 50 simultaneous synthetic submissions. Measure time from save to SQS confirmation, queue wait, review duration, CPU use and peak memory. Restart the worker during a job to verify recovery. Use those results to identify the source of any delays before deciding whether to add another instance.
+Benchmark the same staged captures on CPU and on-demand GPU before choosing a host. Include startup, processing, idle billing, transfer, recovery, database wake-ups and accuracy. Use the original submission time for daily credit regardless of latency. Measure 10 and 50 simultaneous submissions and rehearse interruption and recovery before automating the pilot.
 
 ## Implementation order
 
 1. **Phase 1, local save path.** [The database contract](../../proof-review-contract.md) and migration 008 support one durable job per eligible proof, pipeline version and mode. The TypeScript save path defaults to no enrollment.
 2. **[Phase 2, Python SQS publisher](../../phase-2-python-publisher.md).** Prove delivery and recovery against local PostgreSQL and a fake sender. Verify the Boto3 interface offline, then rehearse publishing synthetic IDs in Preview. Confirming a send creates zero analysis runs.
-3. **Phase 3, Python worker.** Claim jobs, enforce leases, handle duplicates and protect peer decisions. Add private media readers, bounded FFmpeg extraction, a model interface and validated result storage. Test with generated media and a simulated model.
-4. **Connect one model with synthetic data.** Evaluate one clear rule, such as whether a recognizable coding problem and its accepted result are visible. A clip of typing alone may support practice while leaving a successful solve unclear.
+3. **Phase 3, verified locally.** The worker claims jobs, renews leases, handles duplicates, protects peer decisions and saves validated hidden results. [Run the rehearsal](../../proof-review-contract.md#rehearse-media-preparation) to exercise generated captures, FFmpeg and the simulated reviewer.
+4. **Next, connect one model with synthetic data.** Choose the model and hosting route, then introduce a new pipeline version. Evaluate one clear rule, such as whether a recognizable coding problem and its accepted result are visible. A clip of typing alone may support practice while leaving a successful solve unclear. Measure accuracy, latency and cost before considering real media.
 5. **Rehearse end-to-end analysis.** Run the publisher and worker with dedicated Preview queues. Check near-cutoff submissions, permissions, retries, outage recovery, logs and rollback. Disabling the worker should leave peer review fully usable.
 6. **Decide separately on real proof and automatic credit.** Confirm processing permission, retention and deletion first. Require evidence from a hidden trial before allowing the application to apply any clear passes. Uncertain cases stay with friends.
 
 Keep recording quality, storage classes, OCR, model training and historical media outside this milestone. The prior [model research](../../proof-reader-research.md) and [cost experiments](../../research/proof-costs.md) are references only.
 
-### Local design check on December 13
+## Local design check on December 13
 
 The [isolated handoff rehearsal](../../research/proof-handoff.test.mjs) passed against local Postgres. It uses the repository's current reservation, finalization, peer review and workspace functions, with a temporary trigger to simulate writing the job. It creates a unique schema and removes it afterward. Three synthetic submissions finalized twice each produced three proofs and three jobs. Concurrent claim attempts never shared a job. A replacement worker finished a stalled job once, and the simulated recommendation left that proof pending. The test also rejected expired results, respected a peer's approval and preserved all original submission times and dates.
 

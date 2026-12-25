@@ -259,9 +259,21 @@ The [worker](../services/proof-reader/proof_reader/worker.py) accepts a message 
 
 The [receiver](../services/proof-reader/proof_reader/receiver.py) takes an injected SQS client. Each call polls for one message for up to 20 seconds. Use a client with a longer read timeout. The worker requests 90 seconds of visibility and a 60-second database lease. During slow work, it renews ownership and then visibility every 20 seconds. A failed renewal prevents saving or acknowledging the result. A synchronous reader already in progress can still finish. Ordinary deferrals delay another receive by 60 seconds. The live receiver remains disconnected.
 
-### Media preparation
+### Rehearse media preparation
+
+Install the [Python dependencies](../services/proof-reader/requirements.txt) in the project virtual environment. Put `ffmpeg` and `ffprobe` on the path. The generated fixtures use the FFmpeg test source, H.264 (libx264) and VP8 (libvpx). From the repository root, with the disposable local database running, use these commands.
+
+```sh
+export TEST_DATABASE_URL="$(node --env-file=.env.local -p 'process.env.TEST_DATABASE_URL || ""')"
+cd services/proof-reader
+.venv/bin/python -m proof_reader --once --simulate-media
+```
+
+Expect `captures=3 deliveries=6 simulated_reviews=3 samples=13`. The [rehearsal](../services/proof-reader/proof_reader/rehearsal.py) uses a generated JPEG in PostgreSQL and silent MP4 and WebM clips in memory. Each capture runs in a disposable schema. Each delivery is replayed after commit. The local reviewer always returns `unclear` and writes no official assessment. Both simulation flags reject `--preview-sqs`. No AWS credentials, personal captures or model calls are needed.
 
 1. The [loader](../services/proof-reader/proof_reader/media.py) checks enrollment, lease, deadline, current peer decisions, membership and the original media reference. It releases the database connection before reading a private object. It closes the stream and checks access again after the download. Signature and size checks cover photos through 5 MiB and videos through 12 MiB.
 2. The [extractor](../services/proof-reader/proof_reader/frames.py) accepts a photo or up to 30 seconds of saved video. It prepares up to six ordered JPEGs using actual presentation times. It strips metadata, drops audio and removes temporary files. Limits include four million pixels per input frame, 1,800 video frames, a 1,280-pixel output edge and a 12-second timeout per subprocess.
 3. The [reader](../services/proof-reader/proof_reader/reader.py) rechecks eligibility after extraction. Only the habit rule and ordered images cross the reviewer boundary. The worker owns the timestamps. The response must contain exactly `finding`, `reason` and `evidence_indices`. Each citation is a distinct zero-based image index. A supported finding requires at least one citation. Storage, decoding and invalid response errors use the bounded retry policy.
 4. The worker locks the proof, job and active attempt before checking the deadline and ownership again. A peer decision overrides a pending analysis. A retry must match the configured provider and model, and the original attempt. The `synthetic-v1` pipeline is pinned to `local/simulated`. A real adapter requires a separate version and explicit synthetic enrollment.
+
+On December 24, 2026, two additional local rehearsals used four consumer threads with 10 and 50 synthetic jobs. Replaying every delivery produced 10 and 50 hidden results from 20 and 100 deliveries respectively, with 40 and 215 sampled images. The original proof rows stayed unchanged and no peer decisions were written. The runs used generated media, local PostgreSQL and in-memory storage and queue clients. Live AWS delivery to the worker, provider latency, cost and model accuracy remain unmeasured.

@@ -62,6 +62,17 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertIn("--simulate-worker", result.stderr)
 
+    @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "Set TEST_DATABASE_URL to local ante_test")
+    def test_media_rehearsal_replays_each_capture_without_real_credentials(self):
+        result = self.run_cli("--once", "--simulate-media", url=os.environ["TEST_DATABASE_URL"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("captures=3 deliveries=6 simulated_reviews=3 samples=13", result.stdout)
+        self.assertNotRegex(result.stdout + result.stderr, "job_id|proofs/|fixture-photo|@example")
+        for flags in [(), ("--once", "--preview-sqs"), ("--once", "--simulate-worker")]:
+            rejected = self.run_cli("--simulate-media", *flags)
+            self.assertEqual(rejected.returncode, 2)
+            self.assertIn("--simulate-media", rejected.stderr)
+
     def test_preview_requires_once(self):
         result = self.run_cli("--preview-sqs")
         self.assertEqual(result.returncode, 2)

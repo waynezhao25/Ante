@@ -145,8 +145,8 @@ Peer review works on its own. To enable local AI checks, set `ANTE_PROOF_AI_ENAB
 | Auth | Email and password, plus Google OpenID Connect |
 | Database | PostgreSQL with `pg` and versioned SQL migrations |
 | File storage | Private PostgreSQL media locally and private AWS S3 on protected Preview |
-| Proof review queue (planned) | Amazon SQS with job state in PostgreSQL |
-| AI proof reader (planned) | Python and FFmpeg in a Linux container on Amazon EC2. Model provider undecided. |
+| Proof review queue | Amazon SQS with job state in PostgreSQL. Synthetic publishing tested in Preview. |
+| Proof reader | Python and FFmpeg with a local simulated reviewer. Model provider undecided. |
 | Validation | zod |
 | Notifications | Web push + email (e.g. Resend) |
 
@@ -154,7 +154,7 @@ Peer review works on its own. To enable local AI checks, set `ANTE_PROOF_AI_ENAB
 
 Ante saves the proof and its scheduled date together in PostgreSQL. The current optional OpenAI check reads media stored in PostgreSQL. Hosted S3 proofs use peer review.
 
-The [planned proof reader](docs/superpowers/plans/2026-12-13-proof-reader-infrastructure.md) will send a job ID through Amazon SQS to a Python worker on EC2. The worker will read the private capture from S3 and save a separate result in PostgreSQL. During the trial, AI results stay hidden and friends continue to decide check-ins.
+The [proof reader](docs/superpowers/plans/2026-12-13-proof-reader-infrastructure.md) uses a Python publisher to send only a job ID through Amazon SQS. The [local media rehearsal](docs/proof-review-contract.md#rehearse-media-preparation) processes generated photos and videos using FFmpeg, simulated storage and queue clients, and a fixed reviewer response. The worker saves hidden results in PostgreSQL. Friends continue to decide check-ins. Live consumption and model integration are pending.
 
 ### Data model (draft)
 

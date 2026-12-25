@@ -41,11 +41,15 @@ def main() -> int:
     simulation = parser.add_mutually_exclusive_group()
     simulation.add_argument("--simulate-worker", action="store_true",
                             help="Replay a local delivery twice with a simulated reader.")
+    simulation.add_argument("--simulate-media", action="store_true",
+                            help="Run generated photo and video captures through FFmpeg and a local reviewer.")
     parser.add_argument(
         "--preview-sqs", action="store_true",
         help="Send enrolled synthetic jobs from persistent Preview PostgreSQL to the real Preview queue.",
     )
     args = parser.parse_args()
+    if args.simulate_media and (args.preview_sqs or not args.once):
+        parser.error("--simulate-media requires --once and cannot use --preview-sqs.")
     if args.simulate_worker and (args.preview_sqs or not args.once):
         parser.error("--simulate-worker requires --once and cannot use --preview-sqs.")
     if args.preview_sqs and not args.once:
@@ -62,6 +66,9 @@ def main() -> int:
     try:
         if args.preview_sqs:
             publish_preview()
+        elif args.simulate_media:
+            from .rehearsal import simulate_media
+            simulate_media()
         else:
             with synthetic_database() as connect:
                 queue = FakeSender()

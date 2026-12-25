@@ -38,11 +38,16 @@ def main() -> int:
         allow_abbrev=False,
     )
     parser.add_argument("--once", action="store_true", help="Run one batch of up to 10 jobs and exit.")
+    simulation = parser.add_mutually_exclusive_group()
+    simulation.add_argument("--simulate-worker", action="store_true",
+                            help="Replay a local delivery twice with a simulated reader.")
     parser.add_argument(
         "--preview-sqs", action="store_true",
         help="Send enrolled synthetic jobs from persistent Preview PostgreSQL to the real Preview queue.",
     )
     args = parser.parse_args()
+    if args.simulate_worker and (args.preview_sqs or not args.once):
+        parser.error("--simulate-worker requires --once and cannot use --preview-sqs.")
     if args.preview_sqs and not args.once:
         parser.error("--preview-sqs requires --once.")
     if not args.once:
@@ -61,6 +66,9 @@ def main() -> int:
             with synthetic_database() as connect:
                 queue = FakeSender()
                 publish_due(connect, queue.send, enabled=True, synthetic_pact_ids=[1], limit=10)
+                if args.simulate_worker:
+                    from .local_trial import simulate_worker
+                    simulate_worker(connect, queue.messages)
     except TrialConfigError as error:
         parser.error(str(error))
     except Exception as error:

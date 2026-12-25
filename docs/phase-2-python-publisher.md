@@ -186,3 +186,5 @@ From `services/proof-reader`, the following command can send up to ten real queu
 A count of zero means no eligible job was confirmed. It does not verify SQS permissions. For a successful trial, check the expected job's `published_at` in Preview and confirm the publisher left `attempt_count` unchanged. If access is denied, stop and verify the profile, queue and permissions before retrying.
 
 Keep the publisher off between trials. Avoid continuous polling because it can prevent [Neon from scaling to zero](https://neon.com/docs/introduction/scale-to-zero). Hosting, wake-ups and automated recovery remain open. No timer or EC2 instance was needed for this rehearsal.
+
+**Next:** run the [local worker rehearsal](proof-review-contract.md#local-worker-rehearsal). A confirmed send only establishes that SQS accepted the job ID.

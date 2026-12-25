@@ -2,7 +2,7 @@
 
 Draft v1 · December 15, 2026 · [Infrastructure plan](superpowers/plans/2026-12-13-proof-reader-infrastructure.md) · [Phase 2 Python publisher guide](phase-2-python-publisher.md)
 
-**Saving proof and earning credit are separate events.** A member can save a capture and receive peer review while the Python service on EC2 works in the background. PostgreSQL records which work remains, SQS carries the job ID and S3 holds the private capture. Friends can review immediately.
+**Saving proof and earning credit are separate events.** A member can save a capture and receive peer review immediately. The design uses PostgreSQL to track work, SQS to carry the job ID and S3 to hold the private capture. The Python worker runs locally against synthetic data. EC2 remains a candidate for a later hosted trial.
 
 For the first trial, enable only explicitly enrolled synthetic captures. Run in **shadow mode**, which means results stay private and never affect a streak, a review or a profile. Keep the current inline AI check off. Migration 008 defines both tables. Confirm the migration in each target environment before use.
 
@@ -242,3 +242,17 @@ Use narrow database operations for claim, renewal and completion. A claim return
 - A peer review during inference, a revoked grant or a deadline reached while waiting for a lock causes the stale answer to be discarded. Neither a retry nor an outage affects the member's day.
 - Rehearse 10 and 50 synthetic check-ins. Compare database results with model calls, latency and costs. Confirm that queue bodies, logs, profiles and user-facing queries expose no private analysis.
 - Keep real media out of this trial. Leave training, historical backfills and automatic credit disabled. Each would need its own decision and permissions.
+
+## Local worker rehearsal
+
+December 24, 2026. From the repository root with the local test database running:
+
+```sh
+export TEST_DATABASE_URL="$(node --env-file=.env.local -p 'process.env.TEST_DATABASE_URL || ""')"
+cd services/proof-reader
+.venv/bin/python -m proof_reader --once --simulate-worker
+```
+
+The command creates a disposable schema, publishes one synthetic job to an in-memory queue and delivers it twice. Expect `deliveries=2 simulated_reviews=1`. The reader returns a fixed unclear finding. This checks the database workflow without fetching media or calling a model. The command refuses `--preview-sqs` in this mode.
+
+The [worker](../services/proof-reader/proof_reader/worker.py) accepts a message body and an injected reader. The caller supplies server-controlled enrollment and provider metadata. `ack` permits deletion only after commit. `defer` leaves the message for retry. `reject` leaves malformed messages for isolation. Database errors propagate and must prevent acknowledgement.

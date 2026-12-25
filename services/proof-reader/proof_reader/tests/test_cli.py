@@ -51,6 +51,17 @@ class CommandTests(unittest.TestCase):
         self.assertIn("elapsed_ms=", result.stdout)
         self.assertNotIn("job_id", result.stdout + result.stderr)
 
+    @unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "Set TEST_DATABASE_URL to local ante_test")
+    def test_worker_simulation_is_local_and_replays_one_delivery(self):
+        result = self.run_cli("--once", "--simulate-worker", url=os.environ["TEST_DATABASE_URL"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("deliveries=2 simulated_reviews=1", result.stdout)
+        self.assertNotIn("job_id", result.stdout + result.stderr)
+        for args in [("--simulate-worker",), ("--once", "--simulate-worker", "--preview-sqs")]:
+            result = self.run_cli(*args)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("--simulate-worker", result.stderr)
+
     def test_preview_requires_once(self):
         result = self.run_cli("--preview-sqs")
         self.assertEqual(result.returncode, 2)

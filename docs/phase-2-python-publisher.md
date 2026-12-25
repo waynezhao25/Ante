@@ -161,6 +161,12 @@ cd services/proof-reader
 | `ANTE_PREVIEW_SYNTHETIC_PACT_IDS` | Comma-separated numeric IDs of explicitly enrolled synthetic pacts. |
 | `ANTE_PREVIEW_SQS_QUEUE_URL` | Copy the [queue URL](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-queue-message-identifiers.html) from SQS. Expected format is `https://sqs.us-east-2.amazonaws.com/123456789012/ante-preview-proof-review-v1` with the real account ID. |
 
+### Read-only checks before sending
+
+Confirm that the host and database in `ANTE_PREVIEW_DATABASE_URL` match the protected Preview deployment. Export it in the operator shell through your secret manager. These checks do not load the app's local database settings.
+
+1. From the repository root, run `npm run db:verify-proof-schema`. It checks the migration ledger, both proof-review tables and the four named indexes in the public schema. If it fails, check the target and permissions before considering a migration. A successful check confirms object presence, not a complete comparison of every column and constraint.
+
 **Live Preview command.** From `services/proof-reader`, the following command can send up to ten real queue messages and update matching Preview jobs. Leave the inline AI check disabled. Use plain `--once` for the isolated local simulation.
 
 ```sh

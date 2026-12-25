@@ -1,6 +1,6 @@
 # Ante proof reader
 
-Research proposal · December 13, 2026 · [Infrastructure decisions updated December 14](superpowers/plans/2026-12-13-proof-reader-infrastructure.md) · No deployment or training performed
+Research proposal · December 13, 2026 · [Current model comparison plan, December 24](superpowers/plans/2026-12-13-proof-reader-infrastructure.md#phase-4-model-comparison) · No model deployment or training performed
 
 **Recommendation.** Start with one pact rule and a background worker that can use different vision-language models. Compare them on the same staged examples. Run the reader in shadow mode first. That means the model records what it would have decided while friends keep reviewing as usual. Improve it in separate, measured releases.
 
@@ -69,7 +69,7 @@ See the [draft PostgreSQL schema and SQS message](proof-review-contract.md) for 
 
 ## 3. Compare models and hosts independently
 
-**Test Qwen4-35B-A3B first as the paid candidate, Qwen3.5-4B as the small alternative and GLM-4.6V-Flash as the second model family.** Keep Gemma 4 E2B as the low-cost reference and 26B as the original reference. No model has passed an Ante accuracy test yet.
+**Current order.** The [Phase 4 roadmap](superpowers/plans/2026-12-13-proof-reader-infrastructure.md#phase-4-model-comparison) starts with Molmo 3 4B, Qwen 3.5 4B and Gemma 4 E2B locally. The research below provides context for the second round. No model has passed an Ante accuracy test yet.
 
 Use one interface between the worker and each model. Supply a versioned pact rule and numbered images in chronological order. Return a finding, reason code, supporting frame numbers and measured usage. Record the host, model version, decoding settings and sampling method with each result. Switch providers through configuration. Never silently retry private footage on a different host. Keep tests on staged data separate from the live job queue.
 

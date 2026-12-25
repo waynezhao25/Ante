@@ -73,11 +73,41 @@ Benchmark the same staged captures on CPU and on-demand GPU before choosing a ho
 1. **Phase 1, local save path.** [The database contract](../../proof-review-contract.md) and migration 008 support one durable job per eligible proof, pipeline version and mode. The TypeScript save path defaults to no enrollment.
 2. **[Phase 2, Python SQS publisher](../../phase-2-python-publisher.md).** Prove delivery and recovery against local PostgreSQL and a fake sender. Verify the Boto3 interface offline, then rehearse publishing synthetic IDs in Preview. Confirming a send creates zero analysis runs.
 3. **Phase 3, verified locally.** The worker claims jobs, renews leases, handles duplicates, protects peer decisions and saves validated hidden results. [Run the rehearsal](../../proof-review-contract.md#rehearse-media-preparation) to exercise generated captures, FFmpeg and the simulated reviewer.
-4. **Next, connect one model with synthetic data.** Choose the model and hosting route, then introduce a new pipeline version. Evaluate one clear rule, such as whether a recognizable coding problem and its accepted result are visible. A clip of typing alone may support practice while leaving a successful solve unclear. Measure accuracy, latency and cost before considering real media.
+4. **Next, [compare models on staged evidence](#phase-4-model-comparison).** Start with three local vision models. Compare the strongest candidate with larger or hosted alternatives before choosing a provider.
 5. **Rehearse end-to-end analysis.** Run the publisher and worker with dedicated Preview queues. Check near-cutoff submissions, permissions, retries, outage recovery, logs and rollback. Disabling the worker should leave peer review fully usable.
 6. **Decide separately on real proof and automatic credit.** Confirm processing permission, retention and deletion first. Require evidence from a hidden trial before allowing the application to apply any clear passes. Uncertain cases stay with friends.
 
 Keep recording quality, storage classes, OCR, model training and historical media outside this milestone. The prior [model research](../../proof-reader-research.md) and [cost experiments](../../research/proof-costs.md) are references only.
+
+## Phase 4 model comparison
+
+**Planned, December 24, 2026.** No candidate has reviewed an Ante capture. Keep the existing `synthetic-v1` worker pinned to its simulated reviewer. Start with a separate offline Python benchmark that reuses the [reader interface](../../../services/proof-reader/proof_reader/reader.py) and [FFmpeg sampler](../../../services/proof-reader/proof_reader/frames.py). Keep ordinary submissions, production queues and private recordings out of this experiment.
+
+### First round on a local Mac
+
+Use [Ollama vision](https://docs.ollama.com/capabilities/vision) and test [structured output](https://docs.ollama.com/capabilities/structured-outputs) with one model loaded at a time. On a 16 GB Apple silicon machine, measure peak memory with six images before starting the full run. Download sizes are approximate and exclude runtime memory.
+
+| Candidate | Ollama tag | Download | Question to test |
+| --- | --- | --- | --- |
+| [Ai2 Molmo 3 4B](https://ollama.com/library/molmo3) | `molmo3:4b` | 4.5 GB | Can it locate the frame that proves completion among several similar images? |
+| [Alibaba Qwen 3.5 4B](https://ollama.com/library/qwen3.5) | `qwen3.5:4b` | 3.3–4 GB | Can it read small problem titles, code and result labels? |
+| [Google Gemma 4 E2B](https://ollama.com/library/gemma4) | `gemma4:e2b` | 4.6–7.5 GB | How well does a lightweight baseline perform on the same evidence? |
+
+For each model, try a single photo and then six ordered JPEGs. Move the decisive detail between the first, middle and last frames and verify that the cited image changes. Record any limit on multi-image requests or structured output. Check platform support separately before considering Linux hosting. Ollama currently lists Molmo 3 for Mac only.
+
+### Build a repeatable evaluation
+
+- [ ] Prepare 100 manually labeled, staged examples across coding, studying, exercise and reading. Use `supported`, `unclear` and `unrelated`. Label the exact evidence visible to the reviewer and record which frames support the label. Reserve unseen examples for the final comparison. Keep related clips in the same split.
+- [ ] Start with the rule “Solve one LeetCode problem.” A recognizable problem with its accepted result supports the rule. Typing, an unreadable screen or the home page alone leaves completion unclear. A clip of someone watching a cooking video counts as unrelated. Include examples where text on screen asks the reviewer to approve the submission. Treat those instructions as untrusted content.
+- [ ] Run the same rule, image bytes, image order, rubric and [response format](../../proof-review-contract.md#rehearse-media-preparation) for every candidate. Pin the model revision, quantization, runtime, prompt, sampler and settings. Use a distinct pipeline version for each configuration. Keep failures in the results and never switch providers on retry.
+- [ ] Report **false approvals first**. Count unsupported examples labeled `supported` and divide by all `unclear` and `unrelated` examples. Also report missed supported cases, overall accuracy, invalid replies, timeouts, median and 95th percentile latency, peak memory and cost per 1,000 reviews including retries. Show counts by habit and media type. Separate cold starts from warm requests and local compute assumptions from billed API costs.
+- [ ] Inspect disagreements, including cases where sampling omitted the decisive frame. A 100-example pilot helps select candidates. It cannot establish that automatic credit is safe.
+
+### Second round and decision
+
+Compare the strongest small model with [Ai2 Molmo 3 8B](https://huggingface.co/allenai/Molmo3-8B) if memory permits and [MiniCPM-V 4.6](https://huggingface.co/openbmb/MiniCPM-V-4.6) for an additional efficiency comparison. For hosted tests, evaluate [Z.ai GLM-4.6V-Flash](https://docs.z.ai/guides/vlm/glm-4.6v) and [Qwen4 35B A3B on OpenRouter](https://openrouter.ai/qwen/qwen4-35b-a3b). Verify provider availability, image limits, data retention and pricing before sending staged evidence. Keep the provider fixed during each run.
+
+Allow roughly one engineering day for local setup, the shared adapter, the runner and reporting, plus one to three days for staging and labeling. These are planning estimates. Choose a candidate based on false approvals, missed valid work, response time and cost. Keep results hidden and peer review authoritative. A hosted trial, real user media and automatic credit require separate decisions.
 
 ## Local design check on December 13
 

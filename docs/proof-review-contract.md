@@ -258,3 +258,7 @@ The command creates a disposable schema, publishes one synthetic job to an in-me
 The [worker](../services/proof-reader/proof_reader/worker.py) accepts a message body and an injected reader. The caller supplies server-controlled enrollment and provider metadata. `ack` permits deletion only after commit. `defer` leaves the message for retry. `reject` leaves malformed messages for isolation. Database errors propagate and must prevent acknowledgement.
 
 The [receiver](../services/proof-reader/proof_reader/receiver.py) takes an injected SQS client. Each call polls for one message for up to 20 seconds. Use a client with a longer read timeout. The worker requests 90 seconds of visibility and a 60-second database lease. During slow work, it renews ownership and then visibility every 20 seconds. A failed renewal prevents saving or acknowledging the result. A synchronous reader already in progress can still finish. Ordinary deferrals delay another receive by 60 seconds. The live receiver remains disconnected.
+
+### Media preparation
+
+1. The [loader](../services/proof-reader/proof_reader/media.py) checks enrollment, lease, deadline, current peer decisions, membership and the original media reference. It releases the database connection before reading a private object. It closes the stream and checks access again after the download. Signature and size checks cover photos through 5 MiB and videos through 12 MiB.

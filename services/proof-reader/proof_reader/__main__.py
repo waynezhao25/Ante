@@ -4,27 +4,15 @@ import os
 import re
 import sys
 from contextlib import closing
-from urllib.parse import urlsplit
 
 from .local_trial import FakeSender, TrialConfigError, synthetic_database
+from .preview import preview_target
 from .publisher import publish_due
 
 
 def publish_preview() -> int:
     # Never send an ID from the disposable local schema to a persistent queue.
-    url = os.getenv("ANTE_PREVIEW_DATABASE_URL", "").strip()
-    try:
-        target = urlsplit(url)
-        valid = target.scheme in {"postgres", "postgresql"} and target.hostname and target.path.strip("/")
-    except ValueError:
-        valid = False
-    if not valid:
-        raise TrialConfigError("Set ANTE_PREVIEW_DATABASE_URL to the persistent Preview database.")
-
-    ids = [value.strip() for value in os.getenv("ANTE_PREVIEW_SYNTHETIC_PACT_IDS", "").split(",")]
-    if not all(re.fullmatch(r"[1-9][0-9]{0,9}", value) and int(value) <= 2_147_483_647 for value in ids):
-        raise TrialConfigError("Set ANTE_PREVIEW_SYNTHETIC_PACT_IDS to positive, comma-separated IDs.")
-    pact_ids = [int(value) for value in ids]
+    url, pact_ids = preview_target()
 
     queue_url = os.getenv("ANTE_PREVIEW_SQS_QUEUE_URL", "").strip()
     if not re.fullmatch(

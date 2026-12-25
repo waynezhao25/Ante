@@ -1,6 +1,6 @@
 # Phase 2 · Build the Python SQS publisher
 
-[Infrastructure roadmap](superpowers/plans/2026-12-13-proof-reader-infrastructure.md) · [Database and message contract](proof-review-contract.md) · Preview queues verified, December 15, 2026
+[Infrastructure roadmap](superpowers/plans/2026-12-13-proof-reader-infrastructure.md) · [Database and message contract](proof-review-contract.md) · Synthetic Preview delivery verified, December 24, 2026
 
 **Save a synthetic proof once and recover from an SQS outage without asking the author to resubmit.** At the end, PostgreSQL should hold one proof, one job with a recorded SQS confirmation, and zero AI attempts. A friend can review the proof throughout.
 
@@ -13,7 +13,7 @@ Vercel · Next.js / TypeScript
 PostgreSQL · proof_review_jobs ── commit ──→ Vercel returns “saved”
    ↕  reserve work, release locks and record confirmation
    │
-Python publisher · local first, then Linux on EC2
+Python publisher · invoked manually during the trial
    │  send the job UUID
    ▼
 SQS Standard · Preview
@@ -103,7 +103,7 @@ On the first error, the function logs the confirmed count, elapsed milliseconds 
 - [x] [Batch tests](../services/proof-reader/proof_reader/tests/test_database.py) confirmed 10 jobs in one call and 50 in five calls with an in-memory sender. Each ID appeared once. Check-in times stayed unchanged and no AI runs started.
 - [x] A separate local restart check interrupted the second of three sends. A new process published the untouched job, then another recovered the interrupted ID when due.
 - [x] [The command-line entry point](../services/proof-reader/proof_reader/__main__.py) runs one local batch with `--once`. Without that flag it prints help and exits.
-- [x] Added the [Boto3 sender](../services/proof-reader/proof_reader/sqs.py) and [offline tests](../services/proof-reader/proof_reader/tests/test_sqs.py). The tests cover successful delivery, missing receipts, denied sends, retries and the Preview command using [Botocore Stubber](https://docs.aws.amazon.com/botocore/latest/reference/stubber.html). Live AWS delivery remains unverified.
+- [x] Added the [Boto3 sender](../services/proof-reader/proof_reader/sqs.py) and [offline tests](../services/proof-reader/proof_reader/tests/test_sqs.py). The tests cover successful delivery, missing receipts, denied sends, retries and the Preview command using [Botocore Stubber](https://docs.aws.amazon.com/botocore/latest/reference/stubber.html).
 - [x] Verified locally on December 15, 2026. Two calls to `finishProofUpload()` per synthetic submission produced one photo job and one video job. Python confirmed both IDs with the fake sender. Ante could still read both media links.
 
 ### Run one local batch
@@ -148,12 +148,17 @@ cd services/proof-reader
 
 - [x] Created and verified both Standard queues in Ohio (`us-east-2`) on December 15, 2026. Both use SQS-managed encryption and require HTTPS. Neither queue policy grants public access.
 - [x] Verified that `ante-preview-proof-review-v1` retains messages for four days and uses `maxReceiveCount=5`. Its [dead-letter queue](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html) `ante-preview-proof-review-v1-dlq` accepts redrive only from that source. It retains messages for up to 14 days from the original enqueue time.
-- [ ] Verify migration 008 on the persistent Preview database before sending. Queue setup verified configuration only. No live delivery or redrive was tested.
-- [ ] Monitor overdue database rows separately because a failed send may never reach SQS. Before starting the worker, check the current 30-second visibility timeout and 20-second long poll against its lease and processing time.
-- [ ] Use a narrowly scoped database role and temporary AWS credentials. For an SQS-managed encryption key, grant [sqs:SendMessage](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-api-permissions-reference.html) on the Preview queue. The publisher has no need to read S3, receive messages or call a model. [Processes sharing an EC2 instance role share its permissions](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2.html). Plan separate credential boundaries before adding a worker with media access.
-- [ ] Prepare a dedicated synthetic pact and save an eligible `synthetic-v1` job in the persistent Preview database. The worker must be able to look up the same UUID later. The local test fixture is deleted on exit.
-- [ ] Use [Boto3 credentials](https://docs.aws.amazon.com/boto3/latest/guide/credentials.html) from an authenticated AWS profile locally or a publisher role on EC2. The service installs `boto3[crt]` for profiles created by `aws login`. Set `AWS_PROFILE` if using a named profile.
-- [ ] Configure the following variables in the publisher process. Keep the database URL in secret storage, out of source control and client-side environment variables.
+- [x] Applied only migration 008 on the persistent Preview database. Verified the exact ledger record, both tables and four valid indexes. No previous review jobs existed.
+- [x] Saved two synthetic photo check-ins with the publisher stopped. Replaying each save created no duplicate. A peer approved one check-in before restart. It was skipped without a send.
+- [x] Simulated an outage before network I/O on the other job. Verified the committed reservation, backoff and unchanged attempt count. A new process retried the same UUID through the real Boto3 sender. SQS returned a message ID. Confirmation took 45.1 seconds from job creation including the deliberate failure and retry. This is a recovery observation, not an inference benchmark.
+- [x] Verified two reservations, one confirmed job, zero worker attempts, zero analysis runs and zero remaining eligible overdue jobs. The source queue subsequently reported one visible message and the dead-letter queue reported zero. Both counts are approximate. No message was received, deleted or redriven.
+- [x] Removed the temporary restricted database role after the manual runs. The operator used an existing temporary AWS session with broad permissions for the single expected synthetic send. The live check used the publisher functions directly with a guarded sender. The full Preview CLI was tested offline.
+
+**Before unattended operation.** Use a dedicated database identity and temporary AWS credentials restricted to [sqs:SendMessage](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-api-permissions-reference.html) on the Preview source queue. The manual session is unsuitable for deployment. Give the consumer separate credentials. Test dead-letter handling separately. Recheck the 30-second queue visibility timeout against the worker's 60-second database lease and add coordinated renewal before connecting live work.
+
+### Repeat a controlled trial
+
+Create a new synthetic pact with an eligible, committed `synthetic-v1` job. Ordinary uploads remain unenrolled. The local fixture disappears on exit and cannot be used for a live send. Use a dedicated authenticated AWS profile and configure the following variables in the publisher process only.
 
 | Variable | Required value |
 |---|---|
@@ -166,8 +171,13 @@ cd services/proof-reader
 Confirm that the host and database in `ANTE_PREVIEW_DATABASE_URL` match the protected Preview deployment. Export it in the operator shell through your secret manager. These checks do not load the app's local database settings.
 
 1. From the repository root, run `npm run db:verify-proof-schema`. It checks the migration ledger, both proof-review tables and the four named indexes in the public schema. If it fails, check the target and permissions before considering a migration. A successful check confirms object presence, not a complete comparison of every column and constraint.
+2. With `ANTE_PREVIEW_SYNTHETIC_PACT_IDS` set, run `python -m proof_reader.backlog` from `services/proof-reader` using the project virtual environment. Check the number of due jobs and how long the oldest has been overdue. Repeat after a sweep to see whether the publisher is keeping up. A job waiting for its retry time is not yet due.
 
-**Live Preview command.** From `services/proof-reader`, the following command can send up to ten real queue messages and update matching Preview jobs. Leave the inline AI check disabled. Use plain `--once` for the isolated local simulation.
+Neither check sends messages or needs AWS credentials. The backlog command exits successfully even when work is due. Read `due_unconfirmed` and `oldest_overdue_seconds` in its output. The age starts at the next scheduled attempt (`next_publish_at`). A failed send moves that time forward, so the count can briefly drop to zero during an outage. Check publisher errors and the expected job's `published_at` separately.
+
+### Live Preview command
+
+From `services/proof-reader`, the following command can send up to ten real queue messages and update matching Preview jobs. Leave the inline AI check disabled. Use plain `--once` for the isolated local simulation.
 
 ```sh
 .venv/bin/python -m proof_reader --once --preview-sqs
@@ -175,7 +185,4 @@ Confirm that the host and database in `ANTE_PREVIEW_DATABASE_URL` match the prot
 
 A count of zero means no eligible job was confirmed. It does not verify SQS permissions. For a successful trial, check the expected job's `published_at` in Preview and confirm the publisher left `attempt_count` unchanged. If access is denied, stop and verify the profile, queue and permissions before retrying.
 
-- [ ] Start manually on the planned Ubuntu host. Then try a Linux timer every 30 seconds **during a scheduled synthetic trial only**. Avoid concurrent timer runs. Measure save-to-confirmation time, oldest overdue job, failures, sweep heartbeat and Neon compute time. Frequent queries can prevent [Neon from scaling to zero](https://neon.com/docs/introduction/scale-to-zero). Decide the always-on schedule from those measurements.
-- [ ] Disable the timer and publisher switch. Verify that proof saves and friend reviews still work. Restart, recheck eligibility and recover pending jobs. Do not enable real media, AI credit or historical backfills.
-
-**Phase 3 starts with the Python consumer.** Receiving, claiming, decoding media and calling a model belong to later work. A Phase 2 send confirms only that SQS accepted a job ID.
+Keep the publisher off between trials. Avoid continuous polling because it can prevent [Neon from scaling to zero](https://neon.com/docs/introduction/scale-to-zero). Hosting, wake-ups and automated recovery remain open. No timer or EC2 instance was needed for this rehearsal.
